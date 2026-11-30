@@ -47,8 +47,7 @@ async function assertNoActiveResponsibilities(client, userId) {
 }
 
 export const changeUserRole = asyncHandler(async (req, res) => {
-  const role = String(req.body?.role || '');
-  if (!['admin', 'mentor', 'mentorado'].includes(role)) throw new HttpError(400, 'El rol indicado no es válido.');
+  const { role } = req.body;
   const client = await pool.connect();
   let user;
   try {
@@ -81,7 +80,6 @@ export const changeUserRole = asyncHandler(async (req, res) => {
 });
 
 export const setUserActive = asyncHandler(async (req, res) => {
-  if (typeof req.body?.is_active !== 'boolean') throw new HttpError(400, 'El estado activo debe ser verdadero o falso.');
   const client = await pool.connect();
   let user;
   try {

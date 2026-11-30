@@ -70,7 +70,7 @@ export const getAppointment = asyncHandler(async (req, res) => {
 });
 
 export const updateAppointmentStatus = asyncHandler(async (req, res) => {
-  const nextStatus = String(req.body?.status ?? '');
+  const nextStatus = req.body.status;
   const client = await pool.connect();
   let appointment;
   try {

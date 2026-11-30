@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { validateBody } from '../middleware/validate.js';
+import {
+  registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema, roleSchema, activeSchema,
+} from '../validation/schemas.js';
 import { register, login, me, forgotPassword, resetPassword } from '../controllers/authController.js';
 import { updateOwnProfile, listUsers, changeUserRole, setUserActive } from '../controllers/usersController.js';
 import { listMentors, getMentor, updateMentorProfile, getOwnMentorProfile } from '../controllers/mentorsController.js';
@@ -12,10 +16,10 @@ import tutoringRoutes from './tutoringRoutes.js';
 
 const router = Router();
 
-router.post('/auth/register', register);
-router.post('/auth/login', login);
-router.post('/auth/forgot-password', forgotPassword);
-router.post('/auth/reset-password', resetPassword);
+router.post('/auth/register', validateBody(registerSchema), register);
+router.post('/auth/login', validateBody(loginSchema), login);
+router.post('/auth/forgot-password', validateBody(forgotPasswordSchema), forgotPassword);
+router.post('/auth/reset-password', validateBody(resetPasswordSchema), resetPassword);
 router.get('/auth/me', authenticate, me);
 router.patch('/users/me', authenticate, updateOwnProfile);
 router.get('/mentores', authenticate, requireRole('admin'), listMentors);
@@ -31,7 +35,7 @@ router.use('/', fileRoutes);
 router.use('/notificaciones', authenticate, notificationRoutes);
 router.use('/admin', authenticate, requireRole('admin'), adminRoutes);
 router.get('/admin/usuarios', authenticate, requireRole('admin'), listUsers);
-router.patch('/admin/usuarios/:id/rol', authenticate, requireRole('admin'), changeUserRole);
-router.patch('/admin/usuarios/:id/activo', authenticate, requireRole('admin'), setUserActive);
+router.patch('/admin/usuarios/:id/rol', authenticate, requireRole('admin'), validateBody(roleSchema), changeUserRole);
+router.patch('/admin/usuarios/:id/activo', authenticate, requireRole('admin'), validateBody(activeSchema), setUserActive);
 
 export default router;
