@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { parseTrustProxy } from '../utils/trustProxy.js';
 dotenv.config();
 
 export const env = {
@@ -12,6 +13,7 @@ export const env = {
   timezone: process.env.APP_TIMEZONE || 'America/Mexico_City',
   cancellationMinHours: Number(process.env.CANCELLATION_MIN_HOURS || 24),
   uploadDir: process.env.UPLOAD_DIR || './uploads',
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY, process.env.NODE_ENV || 'development'),
 };
 
 if (env.nodeEnv === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
