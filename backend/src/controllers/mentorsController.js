@@ -1,18 +1,19 @@
 import { pool } from '../db/pool.js';
 import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { buildPagination, parsePagination } from '../utils/pagination.js';
 
 export const listMentors = asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
   const search = `%${String(req.query.search || '').trim()}%`;
-  const { rows } = await pool.query(
-    `SELECT u.id, u.full_name, mp.areas, mp.description
-     FROM users u INNER JOIN mentor_profiles mp ON mp.user_id = u.id
+  const filter = `FROM users u INNER JOIN mentor_profiles mp ON mp.user_id = u.id
      WHERE u.role = 'mentor' AND u.is_active = TRUE
-       AND (u.full_name ILIKE $1 OR mp.description ILIKE $1 OR array_to_string(mp.areas, ',') ILIKE $1)
-     ORDER BY u.full_name`,
-    [search],
-  );
-  res.json({ mentors: rows });
+       AND (u.full_name ILIKE $1 OR mp.description ILIKE $1 OR array_to_string(mp.areas, ',') ILIKE $1)`;
+  const [list, total] = await Promise.all([
+    pool.query(`SELECT u.id, u.full_name, mp.areas, mp.description ${filter} ORDER BY u.full_name, u.id LIMIT ${limit} OFFSET ${offset}`, [search]),
+    pool.query(`SELECT COUNT(*)::int AS total ${filter}`, [search]),
+  ]);
+  res.json({ mentors: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
 });
 
 export const getMentor = asyncHandler(async (req, res) => {

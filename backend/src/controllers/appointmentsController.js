@@ -5,6 +5,7 @@ import { notifyUser } from '../services/notifications.js';
 import { canViewAppointment } from '../utils/accessRules.js';
 import { canCancelAppointment, hoursUntil } from '../utils/appointmentRules.js';
 import { env } from '../config/env.js';
+import { buildPagination, parsePagination } from '../utils/pagination.js';
 import {
   requireAvailability, requireNoMentorConflict, requireNoMenteeConflict,
   validateSessionTimes,
@@ -16,13 +17,46 @@ const appointmentSelect = `
   JOIN users mentor ON mentor.id = a.mentor_id
   JOIN users mentee ON mentee.id = a.mentee_id`;
 
+const APPOINTMENT_STATUSES = ['solicitada', 'confirmada', 'rechazada', 'cancelada', 'realizada'];
+
+// Filtros: ?estado=confirmada  ?proximas=true (activas y futuras, de la más cercana a la más lejana)
+// Paginación: ?page=1&limit=20. `summary` cuenta TODAS las tutorías del usuario sin filtros.
 export const listAppointments = asyncHandler(async (req, res) => {
-  const params = [];
-  let where = '';
-  if (req.user.role === 'mentor') { params.push(req.user.id); where = 'WHERE a.mentor_id = $1'; }
-  else if (req.user.role === 'mentorado') { params.push(req.user.id); where = 'WHERE a.mentee_id = $1'; }
-  const { rows } = await pool.query(`${appointmentSelect} ${where} ORDER BY a.start_at DESC LIMIT 200`, params);
-  res.json({ appointments: rows });
+  const { page, limit, offset } = parsePagination(req.query);
+  const scopeParams = [];
+  const scope = [];
+  if (req.user.role === 'mentor') { scopeParams.push(req.user.id); scope.push(`a.mentor_id = $${scopeParams.length}`); }
+  else if (req.user.role === 'mentorado') { scopeParams.push(req.user.id); scope.push(`a.mentee_id = $${scopeParams.length}`); }
+
+  const params = [...scopeParams];
+  const conditions = [...scope];
+  const estado = String(req.query.estado ?? '');
+  if (estado) {
+    if (!APPOINTMENT_STATUSES.includes(estado)) throw new HttpError(400, 'El estado indicado no es válido.');
+    params.push(estado);
+    conditions.push(`a.status = $${params.length}`);
+  }
+  const upcoming = req.query.proximas === 'true';
+  if (upcoming) conditions.push("a.status IN ('solicitada','confirmada') AND a.start_at >= NOW()");
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const order = upcoming ? 'a.start_at ASC, a.id' : 'a.start_at DESC, a.id';
+
+  const [list, total, summary] = await Promise.all([
+    pool.query(`${appointmentSelect} ${where} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params),
+    pool.query(`SELECT COUNT(*)::int AS total FROM appointments a ${where}`, params),
+    pool.query(
+      `SELECT a.status, COUNT(*)::int AS total FROM appointments a
+       ${scope.length ? `WHERE ${scope.join(' AND ')}` : ''} GROUP BY a.status`,
+      scopeParams,
+    ),
+  ]);
+  const counts = Object.fromEntries(APPOINTMENT_STATUSES.map((status) => [status, 0]));
+  for (const row of summary.rows) counts[row.status] = row.total;
+  res.json({
+    appointments: list.rows,
+    pagination: buildPagination(total.rows[0].total, page, limit),
+    summary: { total: Object.values(counts).reduce((a, b) => a + b, 0), ...counts },
+  });
 });
 
 export const getAppointment = asyncHandler(async (req, res) => {
