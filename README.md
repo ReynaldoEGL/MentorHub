@@ -1,0 +1,108 @@
+# MentorHub
+
+Sistema web para gestionar mentorías (tutorías) académicas. Los **mentores** publican su disponibilidad y sus tutorías, el **administrador** asigna a cada tutorado y, después de la sesión, mentor y mentorado intercambian **evidencias** y **documentos** con fecha límite dentro de la misma plataforma.
+
+## Roles
+
+| Rol | Qué puede hacer |
+|---|---|
+| Administrador | Gestiona usuarios y roles, asigna tutorados a tutorías, cancela o reprograma, ve estadísticas y exporta CSV. |
+| Mentor | Publica disponibilidad y tutorías, marca tutorías como realizadas, registra notas, revisa evidencias y solicita documentos. |
+| Mentorado | Consulta sus tutorías asignadas, sube evidencias y entrega los documentos que le solicitan. |
+
+## Tecnologías
+
+- **Backend:** Node.js 22–24, Express 5, PostgreSQL (`pg`), JWT, bcryptjs, Multer, Nodemailer, node-cron.
+- **Frontend:** React 19, Vite, React Router, Axios.
+- **Despliegue:** API en Render (`render.yaml`) y frontend en Vercel (`frontend/vercel.json`).
+
+## Estructura
+
+```
+MentorHub/
+├── backend/
+│   ├── migrations/     # SQL de la base de datos (se aplican en orden)
+│   ├── scripts/        # seed-admin.js
+│   ├── src/
+│   │   ├── controllers/  routes/  middleware/  services/  utils/  db/  config/
+│   └── test/           # pruebas con node --test
+├── frontend/
+│   └── src/            # páginas, componentes, contexto de autenticación
+├── docker-compose.yml  # PostgreSQL local (solo rama develop)
+└── render.yaml
+```
+
+## Puesta en marcha local
+
+Requisitos: Node.js 22–24 y Docker (o un PostgreSQL propio).
+
+### 1. Base de datos
+
+```bash
+docker compose up -d
+```
+
+Crea una base PostgreSQL en `localhost:5433` (usuario `mentor`, contraseña `mentor123`, base `mentorhub`).
+
+### 2. Backend (puerto 4000)
+
+```bash
+cd backend
+cp .env.example .env     # ajusta DATABASE_URL, DATABASE_SSL y JWT_SECRET
+npm install
+npm run migrate
+npm run seed:admin -- "Tu Nombre" admin@correo.com "Password123"
+npm run dev
+```
+
+En `.env`, para la base de Docker:
+
+```env
+DATABASE_URL=postgresql://mentor:mentor123@127.0.0.1:5433/mentorhub
+DATABASE_SSL=false
+JWT_SECRET=una-clave-larga-de-al-menos-32-caracteres
+```
+
+Comprueba que funciona en <http://localhost:4000/api/health>.
+
+### 3. Frontend (puerto 5173)
+
+```bash
+cd frontend
+cp .env.example .env     # VITE_API_URL=http://localhost:4000/api
+npm install
+npm run dev
+```
+
+Abre <http://localhost:5173> e inicia sesión con el administrador creado.
+
+> Los usuarios que se registran desde la página reciben el rol `mentorado`. Para tener un mentor, regístralo y cambia su rol desde **Administración**.
+
+## Variables de entorno (backend)
+
+| Variable | Descripción |
+|---|---|
+| `DATABASE_URL` | Cadena de conexión a PostgreSQL. |
+| `DATABASE_SSL` | `true` para bases en la nube (Render, Neon…); `false` en local. |
+| `JWT_SECRET` | Clave de firma de los tokens (mínimo 32 caracteres). |
+| `JWT_EXPIRES_IN` | Duración del token (por defecto `8h`). |
+| `FRONTEND_URL` | Origen(es) permitidos por CORS, separados por coma. |
+| `APP_TIMEZONE` | Zona horaria institucional (`America/Mexico_City`). |
+| `CANCELLATION_MIN_HOURS` | Anticipación mínima para cancelar una tutoría (24). El administrador puede forzar la cancelación. |
+| `UPLOAD_DIR` | Carpeta de archivos subidos (`./uploads`). |
+| `SMTP_*` | Datos del servidor de correo (opcionales en desarrollo). |
+
+## Pruebas
+
+```bash
+cd backend
+npm test
+```
+
+## Flujo de trabajo con Git
+
+- `main`: producción. Solo recibe código estable desde `develop`.
+- `develop`: integración y desarrollo.
+- Ramas de trabajo desde `develop`: `feature/…`, `fix/…`, `refactor/…`, `chore/…`.
+- Commits en español con el formato `tipo(alcance): descripción en imperativo`, por ejemplo `fix(citas): aplicar anticipación mínima al cancelar`. Tipos: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
+- Las versiones publicadas en `main` llevan un tag (`v1.0.0`, `v1.1.0`…).
