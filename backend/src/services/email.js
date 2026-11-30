@@ -10,14 +10,19 @@ function getTransporter() {
     port: Number(SMTP_PORT || 587),
     secure: SMTP_SECURE === 'true',
     auth: { user: SMTP_USER, pass: SMTP_PASS },
+    // Sin estos límites nodemailer puede esperar minutos a un servidor que no responde.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
   return transporter;
 }
 
+// Nunca lanza errores: devuelve false si no hay SMTP configurado o si el envío falla.
 export async function sendEmail({ to, subject, text }) {
-  const mailer = getTransporter();
-  if (!mailer || !to) return false;
   try {
+    const mailer = getTransporter();
+    if (!mailer || !to) return false;
     await mailer.sendMail({
       from: process.env.SMTP_FROM || 'MentorHub <no-reply@example.com>',
       to,
