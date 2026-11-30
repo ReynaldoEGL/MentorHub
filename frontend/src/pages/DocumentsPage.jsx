@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Download, FileCheck2, UploadCloud } from 'lucide-react';
 import api, { getApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import Pagination from '../components/Pagination';
 
 const statusLabel = { pendiente: 'Pendiente', entregado: 'Entregado', aceptado: 'Aceptado', rechazado: 'Requiere corrección', vencido: 'Vencido' };
 
@@ -13,8 +14,13 @@ export default function DocumentsPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState(null);
-  const load = async () => { const { data } = await api.get('/solicitudes-documentos'); setRequests(data.requests); };
-  useEffect(() => { load().catch((err) => setError(getApiError(err))); }, []);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
+  const load = useCallback(async () => {
+    const { data } = await api.get('/solicitudes-documentos', { params: { page } });
+    setRequests(data.requests); setPagination(data.pagination);
+  }, [page]);
+  useEffect(() => { load().catch((err) => setError(getApiError(err))); }, [load]);
 
   const deliver = async (item) => {
     const file = selectedFiles[item.id];
@@ -49,5 +55,6 @@ export default function DocumentsPage() {
       {item.recipient_id === user?.id && ['pendiente','rechazado','vencido'].includes(item.status) && <div className="document-action"><label>Archivo de entrega<input type="file" accept=".pdf,.jpg,.jpeg,.png,.docx" onChange={(e) => setSelectedFiles((old) => ({ ...old, [item.id]: e.target.files?.[0] || null }))}/></label><input className="field" value={comments[item.id] || ''} onChange={(e) => setComments((old) => ({ ...old, [item.id]: e.target.value }))} placeholder="Comentario opcional"/><button className="button button-primary" disabled={busyId === item.id} onClick={() => deliver(item)}><UploadCloud size={15}/> Entregar documento</button><span className="hint">PDF, JPG, PNG o DOCX · Máximo 10 MB</span></div>}
       {item.requester_id === user?.id && item.status === 'entregado' && <div className="review-actions"><label>Comentario<input className="field" value={comments[item.id] || ''} onChange={(e) => setComments((old) => ({ ...old, [item.id]: e.target.value }))} placeholder="Motivo de rechazo (si aplica)"/></label><button className="button button-primary" disabled={busyId === item.id} onClick={() => review(item, 'aceptado')}>Aceptar</button><button className="button button-outline-danger" disabled={busyId === item.id} onClick={() => review(item, 'rechazado')}>Solicitar corrección</button></div>}
     </article>)}{!requests.length && <div className="panel empty-state">No hay solicitudes de documentos registradas.</div>}</div>
+    <Pagination pagination={pagination} onPageChange={setPage} />
   </>;
 }
