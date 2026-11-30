@@ -3,6 +3,10 @@ import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notifyUser } from '../services/notifications.js';
 import { canViewAppointment } from '../utils/accessRules.js';
+import { keepUploadedFile, storedFilePath } from '../middleware/upload.js';
+import { env } from '../config/env.js';
+import { access, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 
 async function getAppointmentForUser(appointmentId, user) {
   const { rows } = await pool.query('SELECT * FROM appointments WHERE id = $1', [appointmentId]);
@@ -21,8 +25,17 @@ function fileMetadata(file) {
     storedName: file.filename,
     mimeType: file.mimetype,
     sizeBytes: file.size,
-    filePath: file.path,
+    // Ruta relativa a la carpeta de trabajo; las descargas usan storedName (ver storedFilePath).
+    filePath: join(env.uploadDir, file.filename),
   };
+}
+
+// Envía el archivo guardado. Si ya no está en el servidor (por ejemplo, el disco de la
+// plataforma es efímero) responde 404 con un mensaje claro en lugar de un error técnico.
+async function sendStoredFile(res, item) {
+  const path = storedFilePath(item.stored_name);
+  try { await access(path); } catch { throw new HttpError(404, 'El archivo ya no está disponible en el servidor.'); }
+  res.download(path, item.original_name);
 }
 
 export const createEvidence = asyncHandler(async (req, res) => {
@@ -37,6 +50,7 @@ export const createEvidence = asyncHandler(async (req, res) => {
      RETURNING id, appointment_id, uploaded_by, description, original_name, mime_type, size_bytes, review_status, created_at`,
     [appointment.id, req.user.id, description, file.originalName, file.storedName, file.mimeType, file.sizeBytes, file.filePath],
   );
+  keepUploadedFile(req);
   const recipient = req.user.id === appointment.mentor_id ? appointment.mentee_id : appointment.mentor_id;
   await notifyUser(recipient, 'evidencia_cargada', `${req.user.full_name} agregó una evidencia a la mentoría "${appointment.topic}".`, 'appointment', appointment.id, 'Nueva evidencia en MentorHub');
   res.status(201).json({ evidence: rows[0] });
@@ -85,7 +99,7 @@ export const downloadEvidence = asyncHandler(async (req, res) => {
   const item = rows[0];
   if (!item) throw new HttpError(404, 'Archivo no encontrado.');
   if (!canViewAppointment(req.user, item)) throw new HttpError(403, 'No tienes permiso para descargar este archivo.');
-  res.download(item.file_path, item.original_name);
+  await sendStoredFile(res, item);
 });
 
 export const createDocumentRequest = asyncHandler(async (req, res) => {
@@ -136,20 +150,36 @@ export const deliverDocument = asyncHandler(async (req, res) => {
   if (!['pendiente', 'rechazado', 'vencido'].includes(request.status)) throw new HttpError(400, 'Esta solicitud no admite otra entrega.');
   const file = fileMetadata(req.file);
   const comment = String(req.body.comment || '').trim().slice(0, 1000);
-  const { rows: deliveries } = await pool.query(
-    `INSERT INTO document_deliveries (request_id, uploaded_by, original_name, stored_name, mime_type, size_bytes, file_path, delivery_comment)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     ON CONFLICT (request_id) DO UPDATE SET uploaded_by = EXCLUDED.uploaded_by,
-       original_name = EXCLUDED.original_name, stored_name = EXCLUDED.stored_name,
-       mime_type = EXCLUDED.mime_type, size_bytes = EXCLUDED.size_bytes,
-       file_path = EXCLUDED.file_path, delivery_comment = EXCLUDED.delivery_comment,
-       review_comment = NULL, created_at = NOW()
-     RETURNING id`,
-    [request.id, req.user.id, file.originalName, file.storedName, file.mimeType, file.sizeBytes, file.filePath, comment],
-  );
-  await pool.query("UPDATE document_requests SET status = 'entregado' WHERE id = $1", [request.id]);
+  const client = await pool.connect();
+  let deliveryId;
+  let previousStoredName = null;
+  try {
+    await client.query('BEGIN');
+    const previous = await client.query('SELECT stored_name FROM document_deliveries WHERE request_id = $1 FOR UPDATE', [request.id]);
+    previousStoredName = previous.rows[0]?.stored_name ?? null;
+    const { rows: deliveries } = await client.query(
+      `INSERT INTO document_deliveries (request_id, uploaded_by, original_name, stored_name, mime_type, size_bytes, file_path, delivery_comment)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (request_id) DO UPDATE SET uploaded_by = EXCLUDED.uploaded_by,
+         original_name = EXCLUDED.original_name, stored_name = EXCLUDED.stored_name,
+         mime_type = EXCLUDED.mime_type, size_bytes = EXCLUDED.size_bytes,
+         file_path = EXCLUDED.file_path, delivery_comment = EXCLUDED.delivery_comment,
+         review_comment = NULL, created_at = NOW()
+       RETURNING id`,
+      [request.id, req.user.id, file.originalName, file.storedName, file.mimeType, file.sizeBytes, file.filePath, comment],
+    );
+    deliveryId = deliveries[0].id;
+    await client.query("UPDATE document_requests SET status = 'entregado' WHERE id = $1", [request.id]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+  keepUploadedFile(req);
+  // Una nueva entrega reemplaza a la anterior: se borra el archivo viejo para no dejar huérfanos.
+  if (previousStoredName && previousStoredName !== file.storedName) await unlink(storedFilePath(previousStoredName)).catch(() => {});
   await notifyUser(request.requester_id, 'documento_entregado', `${req.user.full_name} entregó el documento solicitado: "${request.title}".`, 'document_request', request.id, 'Documento entregado');
-  res.status(201).json({ delivery: { id: deliveries[0].id }, message: 'Documento entregado.' });
+  res.status(201).json({ delivery: { id: deliveryId }, message: 'Documento entregado.' });
 });
 
 export const reviewDocument = asyncHandler(async (req, res) => {
@@ -182,5 +212,5 @@ export const downloadDocument = asyncHandler(async (req, res) => {
   const item = rows[0];
   if (!item) throw new HttpError(404, 'Archivo no encontrado.');
   if (req.user.role !== 'admin' && ![item.requester_id, item.recipient_id].includes(req.user.id)) throw new HttpError(403, 'No tienes permiso para descargar este archivo.');
-  res.download(item.file_path, item.original_name);
+  await sendStoredFile(res, item);
 });
