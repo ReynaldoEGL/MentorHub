@@ -9,22 +9,25 @@ const dateLabel = (date) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'mediu
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const [appointments, setAppointments] = useState([]);
+  const [upcoming, setUpcoming] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [stats, setStats] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    api.get('/citas').then(({ data }) => setAppointments(data.appointments)).catch((err) => setError(getApiError(err)));
+    // `summary` cuenta todas las tutorías del usuario; `proximas` trae solo las 4 siguientes.
+    api.get('/citas', { params: { proximas: true, limit: 4 } })
+      .then(({ data }) => { setUpcoming(data.appointments); setSummary(data.summary); })
+      .catch((err) => setError(getApiError(err)));
     if (user?.role === 'admin') api.get('/admin/estadisticas').then(({ data }) => setStats(data.stats)).catch(() => {});
   }, [user]);
-  const upcoming = appointments.filter((item) => ['solicitada', 'confirmada'].includes(item.status) && new Date(item.start_at) >= new Date()).slice(0, 4);
-  const count = (status) => appointments.filter((item) => item.status === status).length;
+  const count = (status) => summary?.[status];
   const cards = user?.role === 'admin' && stats ? [
     { label: 'Usuarios activos', value: stats.active_users, icon: UserRound },
     { label: 'Mentorías registradas', value: stats.total_appointments, icon: GraduationCap },
     { label: 'Por confirmar', value: stats.pending_appointments, icon: Clock3 },
     { label: 'Documentos pendientes', value: stats.pending_documents, icon: CheckCircle2 },
   ] : [
-    { label: 'Total de mentorías', value: appointments.length, icon: GraduationCap },
+    { label: 'Total de mentorías', value: summary?.total, icon: GraduationCap },
     { label: 'Solicitadas', value: count('solicitada'), icon: Clock3 },
     { label: 'Confirmadas', value: count('confirmada'), icon: CalendarDays },
     { label: 'Realizadas', value: count('realizada'), icon: CheckCircle2 },

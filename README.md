@@ -86,7 +86,7 @@ Abre <http://localhost:5173> e inicia sesión con el administrador creado.
 |---|---|
 | `DATABASE_URL` | Cadena de conexión a PostgreSQL. |
 | `DATABASE_SSL` | `true` para bases en la nube (Render, Neon…); `false` en local. |
-| `JWT_SECRET` | Clave de firma de los tokens (mínimo 32 caracteres). |
+| `JWT_SECRET` | **Obligatoria** en todos los entornos: clave de firma de los tokens (mínimo 32 caracteres, distinta del ejemplo). La API no arranca sin ella. |
 | `JWT_EXPIRES_IN` | Duración del token (por defecto `8h`). |
 | `FRONTEND_URL` | Origen(es) permitidos por CORS, separados por coma. |
 | `TRUST_PROXY` | Saltos de proxy en los que confiar para leer la IP real (Render = `1`). Vacío: `1` en producción y ninguno en desarrollo. |
@@ -99,6 +99,13 @@ Abre <http://localhost:5173> e inicia sesión con el administrador creado.
 
 - El servicio se duerme tras ~15 minutos sin tráfico y los recordatorios (cron cada 15 minutos) solo corren mientras está despierto. Al arrancar procesa los recordatorios pendientes, pero para que lleguen a tiempo conviene un monitor externo gratuito (por ejemplo UptimeRobot) que consulte `https://TU-API/api/health` cada 5 minutos.
 - El disco del plan gratuito es efímero: los archivos subidos (`UPLOAD_DIR`) se pierden al reiniciar o redesplegar. Para producción real hay que usar almacenamiento externo (S3, Cloudflare R2, etc.).
+
+## Seguridad
+
+- Las contraseñas se guardan con bcrypt y las sesiones usan JWT con expiración (`JWT_EXPIRES_IN`).
+- Las entradas de la API se validan con Zod y las consultas SQL son parametrizadas.
+- Los archivos subidos se verifican por su contenido real, no solo por la extensión.
+- El token de sesión se guarda en `localStorage` del navegador (limitación conocida): si algún día hubiera una falla XSS, podría leerse. Migrar a cookies `httpOnly` requeriría ajustar CORS y agregar protección CSRF.
 
 ## Pruebas
 

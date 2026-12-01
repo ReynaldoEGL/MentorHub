@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { getAppointment, listAppointments, rescheduleAppointment, updateAppointmentStatus, updateAppointmentNotes } from '../controllers/appointmentsController.js';
+import { validateBody } from '../middleware/validate.js';
+import { appointmentStatusSchema } from '../validation/schemas.js';
 const router = Router();
 router.get('/', listAppointments);
 router.get('/:id', getAppointment);
-router.patch('/:id/estado', updateAppointmentStatus);
+router.patch('/:id/estado', validateBody(appointmentStatusSchema), updateAppointmentStatus);
 router.patch('/:id/reprogramar', rescheduleAppointment);
 router.patch('/:id/notas', updateAppointmentNotes);
 export default router;

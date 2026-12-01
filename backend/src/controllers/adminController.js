@@ -2,15 +2,37 @@ import { pool } from '../db/pool.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const getStatistics = asyncHandler(async (req, res) => {
-  const [users, appointments, documents, mentors] = await Promise.all([
+  const [users, appointments, documents, mentors, openOfferings, byMentor] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE is_active)::int AS active FROM users`),
     pool.query(`SELECT COUNT(*)::int AS total,
       COUNT(*) FILTER (WHERE status = 'solicitada')::int AS pending,
       COUNT(*) FILTER (WHERE status = 'confirmada')::int AS confirmed,
-      COUNT(*) FILTER (WHERE status = 'realizada')::int AS completed
+      COUNT(*) FILTER (WHERE status = 'realizada')::int AS completed,
+      COUNT(*) FILTER (WHERE status = 'cancelada')::int AS cancelled
       FROM appointments`),
-    pool.query(`SELECT COUNT(*)::int AS pending FROM document_requests WHERE status IN ('pendiente','entregado','rechazado','vencido')`),
+    // Un documento está "pendiente" solo mientras no se ha entregado; cada estado se cuenta por separado.
+    pool.query(`SELECT
+      COUNT(*) FILTER (WHERE status = 'pendiente')::int AS pending,
+      COUNT(*) FILTER (WHERE status = 'entregado')::int AS to_review,
+      COUNT(*) FILTER (WHERE status = 'rechazado')::int AS rejected,
+      COUNT(*) FILTER (WHERE status = 'vencido')::int AS overdue,
+      COUNT(*) FILTER (WHERE status = 'aceptado')::int AS accepted
+      FROM document_requests`),
     pool.query(`SELECT COUNT(*)::int AS total FROM users WHERE role = 'mentor' AND is_active = TRUE`),
+    // Tutorías publicadas, futuras y todavía sin tutorado asignado.
+    pool.query(`SELECT COUNT(*)::int AS total FROM tutoring_offerings o
+      WHERE o.status = 'abierta' AND o.start_at > NOW()
+        AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.offering_id = o.id)`),
+    pool.query(`SELECT u.id AS mentor_id, u.full_name AS mentor_name,
+      COUNT(a.id)::int AS total,
+      COUNT(a.id) FILTER (WHERE a.status = 'confirmada')::int AS confirmed,
+      COUNT(a.id) FILTER (WHERE a.status = 'realizada')::int AS completed,
+      COUNT(a.id) FILTER (WHERE a.status = 'cancelada')::int AS cancelled
+      FROM users u LEFT JOIN appointments a ON a.mentor_id = u.id
+      WHERE u.role = 'mentor' AND u.is_active = TRUE
+      GROUP BY u.id, u.full_name
+      ORDER BY total DESC, u.full_name
+      LIMIT 100`),
   ]);
   res.json({ stats: {
     total_users: users.rows[0].total,
@@ -19,8 +41,15 @@ export const getStatistics = asyncHandler(async (req, res) => {
     pending_appointments: appointments.rows[0].pending,
     confirmed_appointments: appointments.rows[0].confirmed,
     completed_appointments: appointments.rows[0].completed,
+    cancelled_appointments: appointments.rows[0].cancelled,
+    open_offerings: openOfferings.rows[0].total,
     pending_documents: documents.rows[0].pending,
+    documents_to_review: documents.rows[0].to_review,
+    rejected_documents: documents.rows[0].rejected,
+    overdue_documents: documents.rows[0].overdue,
+    accepted_documents: documents.rows[0].accepted,
     active_mentors: mentors.rows[0].total,
+    appointments_by_mentor: byMentor.rows,
   } });
 });
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, Search, ShieldCheck, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api, { getApiError } from '../api/client';
+import Pagination from '../components/Pagination';
 
 const roles = { admin: 'Administrador', mentor: 'Mentor', mentorado: 'Tutorado' };
 const formatted = (value) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -16,19 +17,23 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const [userPage, setUserPage] = useState(1);
+  const [userPagination, setUserPagination] = useState(null);
+  const [offeringPage, setOfferingPage] = useState(1);
+  const [offeringPagination, setOfferingPagination] = useState(null);
 
   const load = useCallback(async () => {
     const [userResult, statsResult, offerResult, menteeResult] = await Promise.all([
-      api.get('/admin/usuarios', { params: { search } }),
+      api.get('/admin/usuarios', { params: { search, page: userPage } }),
       api.get('/admin/estadisticas'),
-      api.get('/tutorias'),
+      api.get('/tutorias', { params: { page: offeringPage } }),
       api.get('/tutorias/tutorados'),
     ]);
-    setUsers(userResult.data.users);
+    setUsers(userResult.data.users); setUserPagination(userResult.data.pagination);
     setStats(statsResult.data.stats);
-    setOfferings(offerResult.data.offerings);
+    setOfferings(offerResult.data.offerings); setOfferingPagination(offerResult.data.pagination);
     setMentees(menteeResult.data.mentees);
-  }, [search]);
+  }, [search, userPage, offeringPage]);
   useEffect(() => { load().catch((err) => setError(getApiError(err))); }, [load]);
 
   const changeRole = async (userId, role) => {
@@ -69,7 +74,6 @@ export default function AdminPage() {
     } catch (err) { setError(getApiError(err)); }
   };
 
-  const unassigned = offerings.filter((item) => item.status === 'abierta' && !item.appointment_id && new Date(item.start_at) > new Date());
   return <>
     <div className="page-heading"><div><span className="eyebrow">CONTROL DEL SISTEMA</span><h1>Administración</h1>
       <p>Solo el administrador asigna estudiantes a las tutorías individuales registradas por los mentores.</p></div>
@@ -78,13 +82,23 @@ export default function AdminPage() {
     {message && <div className="form-success detail-alert">{message}</div>}
     {stats && <div className="stats-grid admin-stats">{[
       ['Usuarios activos', stats.active_users], ['Mentores activos', stats.active_mentors],
-      ['Tutorías asignadas', stats.total_appointments], ['Ofertas sin asignar', unassigned.length],
+      ['Tutorías asignadas', stats.total_appointments], ['Ofertas sin asignar', stats.open_offerings],
       ['Confirmadas', stats.confirmed_appointments], ['Realizadas', stats.completed_appointments],
-      ['Documentos pendientes', stats.pending_documents], ['Total de usuarios', stats.total_users],
+      ['Canceladas', stats.cancelled_appointments], ['Total de usuarios', stats.total_users],
+      ['Documentos pendientes', stats.pending_documents], ['Documentos por revisar', stats.documents_to_review],
+      ['Documentos vencidos', stats.overdue_documents], ['Documentos aceptados', stats.accepted_documents],
     ].map(([label, value]) => <div className="stat-card" key={label}><div className="stat-icon"><ShieldCheck size={18}/></div><span>{label}</span><strong>{value}</strong></div>)}</div>}
 
+    {stats && <section className="panel table-panel" style={{ marginBottom: 20 }}>
+      <div className="table-toolbar"><div className="panel-title"><h2>Tutorías por mentor</h2></div></div>
+      <div className="table-scroll"><table><thead><tr><th>Mentor</th><th>Total</th><th>Confirmadas</th><th>Realizadas</th><th>Canceladas</th></tr></thead><tbody>
+        {stats.appointments_by_mentor.map((row) => <tr key={row.mentor_id}><td><strong>{row.mentor_name}</strong></td><td>{row.total}</td><td>{row.confirmed}</td><td>{row.completed}</td><td>{row.cancelled}</td></tr>)}
+        {!stats.appointments_by_mentor.length && <tr><td colSpan="5"><div className="empty-state">Todavía no hay mentores activos.</div></td></tr>}
+      </tbody></table></div>
+    </section>}
+
     <section className="panel table-panel" style={{ marginBottom: 20 }}>
-      <div className="table-toolbar"><div className="panel-title"><h2>Asignación de tutorías individuales</h2></div><span className="count-pill">{unassigned.length} disponibles</span></div>
+      <div className="table-toolbar"><div className="panel-title"><h2>Asignación de tutorías individuales</h2></div><span className="count-pill">{stats?.open_offerings ?? 0} disponibles</span></div>
       <p className="hint" style={{ margin: '6px 0 15px' }}>El mentor registra una tutoría con una sola plaza. Selecciona a un tutorado activo y confirma la asignación. Después podrás consultar la cita en Todas las tutorías.</p>
       <div className="table-scroll"><table><thead><tr><th>Tutoría</th><th>Mentor</th><th>Fecha</th><th>Estado</th><th>Tutorado</th><th>Acción</th></tr></thead><tbody>
         {offerings.map((item) => {
@@ -104,10 +118,11 @@ export default function AdminPage() {
         })}
         {!offerings.length && <tr><td colSpan="6"><div className="empty-state">No hay tutorías publicadas. Pide a un mentor que configure su disponibilidad y registre una tutoría.</div></td></tr>}
       </tbody></table></div>
+      <Pagination pagination={offeringPagination} onPageChange={setOfferingPage} />
     </section>
 
     <section className="panel table-panel"><div className="table-toolbar"><div className="panel-title"><h2><Users size={17}/> Cuentas y roles</h2></div>
-      <div className="admin-search"><Search size={15}/><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nombre o correo"/></div></div>
+      <div className="admin-search"><Search size={15}/><input value={search} onChange={(e) => { setSearch(e.target.value); setUserPage(1); }} placeholder="Buscar nombre o correo"/></div></div>
       <p className="hint" style={{ margin: '6px 0 15px' }}>
         Por seguridad, los roles de administrador están protegidos: nadie puede retirarlos ni desactivar esas cuentas desde el panel.
       </p>
@@ -127,6 +142,7 @@ export default function AdminPage() {
           )}</td></tr>)}
         {!users.length && <tr><td colSpan="5"><div className="empty-state">No hay usuarios para mostrar.</div></td></tr>}
       </tbody></table></div>
+      <Pagination pagination={userPagination} onPageChange={setUserPage} />
     </section>
   </>;
 }
