@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
+import MentoresPage from './pages/MentoresPage';
 import TutoriasPage from './pages/TutoriasPage';
 import AvailabilityPage from './pages/AvailabilityPage';
 import AppointmentsPage from './pages/AppointmentsPage';
@@ -24,6 +25,7 @@ export default function App() {
     <Route path="/restablecer" element={<ResetPasswordPage />} />
     <Route element={<ProtectedRoute />}><Route path="/app" element={<Layout />}>
       <Route index element={<DashboardPage />} />
+      <Route element={<ProtectedRoute roles={['mentorado', 'admin']} />}><Route path="mentores" element={<MentoresPage />} /></Route>
       <Route element={<ProtectedRoute roles={['mentor']} />}><Route path="tutorias" element={<TutoriasPage />} /></Route>
       <Route element={<ProtectedRoute roles={['mentor']} />}><Route path="disponibilidad" element={<AvailabilityPage />} /></Route>
       <Route path="citas" element={<AppointmentsPage />} />
