@@ -1,7 +1,5 @@
 import { Router } from 'express';
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { asyncHandler } from '../utils/asyncHandler.js';
-import { pool } from '../db/pool.js';
 import { register, login, me, forgotPassword, resetPassword } from '../controllers/authController.js';
 import { updateOwnProfile, listUsers, changeUserRole, setUserActive } from '../controllers/usersController.js';
 import { listMentors, getMentor, updateMentorProfile, getOwnMentorProfile } from '../controllers/mentorsController.js';
@@ -27,15 +25,13 @@ router.put('/mentores/me/perfil', authenticate, requireRole('mentor'), updateMen
 router.use('/disponibilidad', authenticate, availabilityRoutes);
 router.use('/tutorias', authenticate, tutoringRoutes);
 router.use('/citas', authenticate, appointmentRoutes);
-router.use('/', authenticate, fileRoutes);
+// Las rutas de archivos aplican `authenticate` por ruta (ver fileRoutes.js): montarlas
+// con authenticate en '/' haría que cualquier URL inexistente respondiera 401 en vez de 404.
+router.use('/', fileRoutes);
 router.use('/notificaciones', authenticate, notificationRoutes);
 router.use('/admin', authenticate, requireRole('admin'), adminRoutes);
 router.get('/admin/usuarios', authenticate, requireRole('admin'), listUsers);
 router.patch('/admin/usuarios/:id/rol', authenticate, requireRole('admin'), changeUserRole);
 router.patch('/admin/usuarios/:id/activo', authenticate, requireRole('admin'), setUserActive);
-router.get('/_db-check', asyncHandler(async (req, res) => {
-  const result = await pool.query('SELECT NOW() AS database_time');
-  res.json(result.rows[0]);
-}));
 
 export default router;
