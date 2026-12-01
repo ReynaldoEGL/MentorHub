@@ -8,8 +8,6 @@ import { errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
 app.disable('x-powered-by');
-// Necesario detrás del proxy de Render para que el límite de intentos use la IP real.
-app.set('trust proxy', env.trustProxy);
 app.use(helmet());
 app.use(cors({
   origin(origin, callback) {
