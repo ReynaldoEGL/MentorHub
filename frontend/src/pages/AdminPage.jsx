@@ -78,10 +78,20 @@ export default function AdminPage() {
     {message && <div className="form-success detail-alert">{message}</div>}
     {stats && <div className="stats-grid admin-stats">{[
       ['Usuarios activos', stats.active_users], ['Mentores activos', stats.active_mentors],
-      ['Tutorías asignadas', stats.total_appointments], ['Ofertas sin asignar', unassigned.length],
+      ['Tutorías asignadas', stats.total_appointments], ['Ofertas sin asignar', stats.open_offerings],
       ['Confirmadas', stats.confirmed_appointments], ['Realizadas', stats.completed_appointments],
-      ['Documentos pendientes', stats.pending_documents], ['Total de usuarios', stats.total_users],
+      ['Canceladas', stats.cancelled_appointments], ['Total de usuarios', stats.total_users],
+      ['Documentos pendientes', stats.pending_documents], ['Documentos por revisar', stats.documents_to_review],
+      ['Documentos vencidos', stats.overdue_documents], ['Documentos aceptados', stats.accepted_documents],
     ].map(([label, value]) => <div className="stat-card" key={label}><div className="stat-icon"><ShieldCheck size={18}/></div><span>{label}</span><strong>{value}</strong></div>)}</div>}
+
+    {stats && <section className="panel table-panel" style={{ marginBottom: 20 }}>
+      <div className="table-toolbar"><div className="panel-title"><h2>Tutorías por mentor</h2></div></div>
+      <div className="table-scroll"><table><thead><tr><th>Mentor</th><th>Total</th><th>Confirmadas</th><th>Realizadas</th><th>Canceladas</th></tr></thead><tbody>
+        {stats.appointments_by_mentor.map((row) => <tr key={row.mentor_id}><td><strong>{row.mentor_name}</strong></td><td>{row.total}</td><td>{row.confirmed}</td><td>{row.completed}</td><td>{row.cancelled}</td></tr>)}
+        {!stats.appointments_by_mentor.length && <tr><td colSpan="5"><div className="empty-state">Todavía no hay mentores activos.</div></td></tr>}
+      </tbody></table></div>
+    </section>}
 
     <section className="panel table-panel" style={{ marginBottom: 20 }}>
       <div className="table-toolbar"><div className="panel-title"><h2>Asignación de tutorías individuales</h2></div><span className="count-pill">{unassigned.length} disponibles</span></div>
