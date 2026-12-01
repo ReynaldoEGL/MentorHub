@@ -22,12 +22,8 @@ function issueToken(user) {
 }
 
 export const register = asyncHandler(async (req, res) => {
-  const fullName = String(req.body.full_name || '').trim();
-  const email = String(req.body.email || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
-  if (fullName.length < 3 || fullName.length > 140) throw new HttpError(400, 'El nombre debe tener entre 3 y 140 caracteres.');
-  if (!/^\S+@\S+\.\S+$/.test(email)) throw new HttpError(400, 'Ingresa un correo válido.');
-  if (password.length < 8) throw new HttpError(400, 'La contraseña debe tener al menos 8 caracteres.');
+  // Los datos ya llegan validados y normalizados por registerSchema.
+  const { full_name: fullName, email, password } = req.body;
   const passwordHash = await bcrypt.hash(password, 12);
   try {
     const { rows } = await pool.query(
@@ -45,8 +41,7 @@ export const register = asyncHandler(async (req, res) => {
 });
 
 export const login = asyncHandler(async (req, res) => {
-  const email = String(req.body.email || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
+  const { email, password } = req.body;
   const { rows } = await pool.query(
     'SELECT id, full_name, email, password_hash, role, is_active FROM users WHERE email = $1',
     [email],
@@ -63,7 +58,7 @@ export const me = asyncHandler(async (req, res) => {
 });
 
 export const forgotPassword = asyncHandler(async (req, res) => {
-  const email = String(req.body.email || '').trim().toLowerCase();
+  const { email } = req.body;
   const { rows } = await pool.query('SELECT id, email FROM users WHERE email = $1 AND is_active = TRUE', [email]);
   // Respuesta genérica para no revelar si un correo está registrado.
   if (rows[0]) {
@@ -87,9 +82,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 });
 
 export const resetPassword = asyncHandler(async (req, res) => {
-  const token = String(req.body.token || '');
-  const password = String(req.body.password || '');
-  if (token.length < 32 || password.length < 8) throw new HttpError(400, 'El token o la contraseña no cumplen los requisitos.');
+  const { token, password } = req.body;
   const tokenHash = createHash('sha256').update(token).digest('hex');
   const client = await pool.connect();
   try {

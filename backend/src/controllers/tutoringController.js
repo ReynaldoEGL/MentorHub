@@ -11,15 +11,10 @@ import {
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+// Tema, modalidad y lugar ya los valida offeringSchema; aquí solo quedan las reglas de horario.
 function validateOffer(body) {
-  const topic = String(body?.topic ?? '').trim();
-  const modality = String(body?.modality ?? '');
-  const location = String(body?.location_or_link ?? '').trim();
-  if (topic.length < 3 || topic.length > 180) throw new HttpError(400, 'El tema debe tener entre 3 y 180 caracteres.');
-  if (!['presencial', 'en_linea'].includes(modality)) throw new HttpError(400, 'Selecciona una modalidad válida.');
-  if (location.length > 2000) throw new HttpError(400, 'El lugar o enlace no puede superar 2000 caracteres.');
-  validateSessionTimes(body?.start_at, body?.end_at);
-  return { topic, modality, location, startAt: body.start_at, endAt: body.end_at };
+  validateSessionTimes(body.start_at, body.end_at);
+  return { topic: body.topic, modality: body.modality, location: body.location_or_link, startAt: body.start_at, endAt: body.end_at };
 }
 
 function assertId(value) {
@@ -129,7 +124,6 @@ export const cancelOffering = asyncHandler(async (req, res) => {
 export const assignOffering = asyncHandler(async (req, res) => {
   if (!canAssignMentee(req.user)) throw new HttpError(403, 'Solo administración puede asignar tutorados.');
   assertId(req.params.id);
-  assertId(req.body?.mentee_id);
   const menteeId = req.body.mentee_id;
   const client = await pool.connect();
   let appointment;
