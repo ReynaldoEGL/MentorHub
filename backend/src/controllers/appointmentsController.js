@@ -3,6 +3,8 @@ import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notifyUser } from '../services/notifications.js';
 import { canViewAppointment } from '../utils/accessRules.js';
+import { canCancelAppointment, hoursUntil } from '../utils/appointmentRules.js';
+import { env } from '../config/env.js';
 import {
   requireAvailability, requireNoMentorConflict, requireNoMenteeConflict,
   validateSessionTimes,
@@ -49,6 +51,7 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
     const item = result.rows[0];
     if (!item) throw new HttpError(404, 'Tutoría no encontrada.');
     let auditAction = null;
+    let auditDetails = {};
     if (nextStatus === 'realizada') {
       if (req.user.role !== 'mentor' || req.user.id !== item.mentor_id) {
         throw new HttpError(403, 'Solo el mentor asignado puede marcar la tutoría como realizada.');
@@ -66,6 +69,18 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
       if (req.user.role !== 'admin') throw new HttpError(403, 'Solo el administrador puede cancelar una asignación.');
       if (!['confirmada', 'solicitada'].includes(item.status)) throw new HttpError(409, 'Esta tutoría ya no puede cancelarse.');
       auditAction = 'cancelada';
+      // Regla de anticipación mínima: el administrador puede saltársela enviando
+      // force: true (queda registrado en la auditoría de la asignación).
+      if (!canCancelAppointment(item.start_at, new Date(), env.cancellationMinHours)) {
+        if (req.body?.force !== true) {
+          throw new HttpError(
+            409,
+            `Faltan menos de ${env.cancellationMinHours} horas para la tutoría. Confirma que quieres forzar la cancelación.`,
+            'CANCELACION_TARDIA',
+          );
+        }
+        auditDetails = { forzada: true, horas_restantes: Number(hoursUntil(item.start_at).toFixed(2)), minimo_horas: env.cancellationMinHours };
+      }
     } else {
       throw new HttpError(400, 'Transición de estado no permitida.');
     }
@@ -80,9 +95,9 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
     }
     if (auditAction) {
       await client.query(
-        `INSERT INTO tutoring_assignment_audit (appointment_id, offering_id, actor_id, mentee_id, action)
-         VALUES ($1,$2,$3,$4,$5)`,
-        [item.id, item.offering_id, req.user.id, item.mentee_id, auditAction],
+        `INSERT INTO tutoring_assignment_audit (appointment_id, offering_id, actor_id, mentee_id, action, details)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+        [item.id, item.offering_id, req.user.id, item.mentee_id, auditAction, JSON.stringify(auditDetails)],
       );
     }
     await client.query('COMMIT');
