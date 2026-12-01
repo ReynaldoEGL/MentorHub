@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Search, Users } from 'lucide-react';
+import { CalendarDays, Search, Users } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import api, { getApiError } from '../api/client';
 import Pagination from '../components/Pagination';
 
@@ -7,6 +9,7 @@ const initials = (name) => name.split(' ').slice(0, 2).map((part) => part[0]).jo
 
 // Directorio de mentores con filtro por área (RF-05). Lo ven el mentorado y el administrador.
 export default function MentoresPage() {
+  const { user } = useAuth();
   const [mentors, setMentors] = useState([]);
   const [areas, setAreas] = useState([]);
   const [search, setSearch] = useState('');
@@ -49,6 +52,7 @@ export default function MentoresPage() {
         <p>{mentor.description || 'Este mentor aún no agrega una descripción.'}</p>
         <div className="tag-list">{mentor.areas.map((item) => <span key={item}>{item}</span>)}</div>
       </div>
+      {user?.role === 'mentorado' && <div className="mentor-card-footer"><span>Consulta sus horarios libres</span><Link className="icon-action" to={`/app/reservar?mentor=${mentor.id}`} aria-label={`Ver horarios de ${mentor.full_name}`}><CalendarDays size={14} /></Link></div>}
     </article>)}</div>
     {!loading && !mentors.length && <div className="empty-state"><Users size={22} /><strong>No hay mentores con esos filtros</strong><span>Prueba con otra búsqueda o área.</span></div>}
     <Pagination pagination={pagination} onPageChange={setPage} disabled={loading} />
