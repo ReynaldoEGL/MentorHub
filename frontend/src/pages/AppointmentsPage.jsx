@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CircleX, ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import api, { getApiError } from '../api/client';
+import api, { getApiError, getApiErrorCode } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 const statuses = { solicitada: 'Pendiente antigua', confirmada: 'Confirmada', rechazada: 'Rechazada', cancelada: 'Cancelada', realizada: 'Realizada' };
@@ -17,13 +17,20 @@ export default function AppointmentsPage() {
   const load = async () => { const { data } = await api.get('/citas'); setAppointments(data.appointments); };
   useEffect(() => { load().catch((err) => setError(getApiError(err))); }, []);
 
-  const updateStatus = async (item, status) => {
-    if (status === 'cancelada' && !window.confirm(`¿Cancelar la tutoría "${item.topic}"? Esta asignación quedará en el historial.`)) return;
+  const updateStatus = async (item, status, force = false) => {
+    if (status === 'cancelada' && !force && !window.confirm(`¿Cancelar la tutoría "${item.topic}"? Esta asignación quedará en el historial.`)) return;
     setError(''); setMessage(''); setBusy(true);
     try {
-      await api.patch(`/citas/${item.id}/estado`, { status });
+      await api.patch(`/citas/${item.id}/estado`, force ? { status, force: true } : { status });
       setMessage('Estado actualizado correctamente.'); await load();
-    } catch (err) { setError(getApiError(err)); }
+    } catch (err) {
+      // Faltan menos horas que el mínimo configurado: el administrador puede forzar la cancelación.
+      if (getApiErrorCode(err) === 'CANCELACION_TARDIA' && window.confirm(`${getApiError(err)}\n\n¿Forzar la cancelación de "${item.topic}"?`)) {
+        setBusy(false);
+        return updateStatus(item, status, true);
+      }
+      setError(getApiError(err));
+    }
     finally { setBusy(false); }
   };
 
