@@ -8,6 +8,7 @@ import {
 import { canCancelAppointment, hoursUntil, statusChangeMessage } from '../utils/appointmentRules.js';
 import { env } from '../config/env.js';
 import { buildPagination, parsePagination } from '../utils/pagination.js';
+import { APPOINTMENT_STATUSES, buildAppointmentFilters } from '../utils/appointmentFilters.js';
 import {
   requireAvailability, requireNoMentorConflict, requireNoMenteeConflict,
   validateSessionTimes,
@@ -19,9 +20,7 @@ const appointmentSelect = `
   JOIN users mentor ON mentor.id = a.mentor_id
   JOIN users mentee ON mentee.id = a.mentee_id`;
 
-const APPOINTMENT_STATUSES = ['solicitada', 'confirmada', 'rechazada', 'cancelada', 'realizada'];
-
-// Filtros: ?estado=confirmada  ?proximas=true (activas y futuras, de la más cercana a la más lejana)
+// Historial con filtros (RF-16): ?estado ?proximas=true ?desde=AAAA-MM-DD ?hasta=AAAA-MM-DD ?persona=texto
 // Paginación: ?page=1&limit=20. `summary` cuenta TODAS las tutorías del usuario sin filtros.
 export const listAppointments = asyncHandler(async (req, res) => {
   const { page, limit, offset } = parsePagination(req.query);
@@ -31,21 +30,18 @@ export const listAppointments = asyncHandler(async (req, res) => {
   else if (req.user.role === 'mentorado') { scopeParams.push(req.user.id); scope.push(`a.mentee_id = $${scopeParams.length}`); }
 
   const params = [...scopeParams];
-  const conditions = [...scope];
-  const estado = String(req.query.estado ?? '');
-  if (estado) {
-    if (!APPOINTMENT_STATUSES.includes(estado)) throw new HttpError(400, 'El estado indicado no es válido.');
-    params.push(estado);
-    conditions.push(`a.status = $${params.length}`);
-  }
+  const conditions = [...scope, ...buildAppointmentFilters(req.query, { role: req.user.role, timezone: env.timezone, params })];
   const upcoming = req.query.proximas === 'true';
-  if (upcoming) conditions.push("a.status IN ('solicitada','confirmada') AND a.start_at >= NOW()");
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const order = upcoming ? 'a.start_at ASC, a.id' : 'a.start_at DESC, a.id';
 
   const [list, total, summary] = await Promise.all([
     pool.query(`${appointmentSelect} ${where} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, params),
-    pool.query(`SELECT COUNT(*)::int AS total FROM appointments a ${where}`, params),
+    pool.query(
+      `SELECT COUNT(*)::int AS total FROM appointments a
+       JOIN users mentor ON mentor.id = a.mentor_id JOIN users mentee ON mentee.id = a.mentee_id ${where}`,
+      params,
+    ),
     pool.query(
       `SELECT a.status, COUNT(*)::int AS total FROM appointments a
        ${scope.length ? `WHERE ${scope.join(' AND ')}` : ''} GROUP BY a.status`,
