@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canViewAppointment, canEditOffering, canAssignMentee } from '../src/utils/accessRules.js';
+import { canViewAppointment, canEditOffering, canAssignMentee, canReserveOffering } from '../src/utils/accessRules.js';
 
 const appointment = { mentor_id: 'mentor-1', mentee_id: 'mentee-1' };
 const offering = { mentor_id: 'mentor-1' };
@@ -30,4 +30,11 @@ test('los permisos nunca aceptan usuarios inexistentes', () => {
   assert.equal(canViewAppointment(null, appointment), false);
   assert.equal(canAssignMentee(null), false);
   assert.equal(canEditOffering(null, offering), false);
+});
+
+test('solo un mentorado puede reservar tutorías', () => {
+  assert.equal(canReserveOffering({ id: 'mentee-1', role: 'mentorado' }), true);
+  assert.equal(canReserveOffering({ id: 'mentor-1', role: 'mentor' }), false);
+  assert.equal(canReserveOffering({ id: 'admin-1', role: 'admin' }), false);
+  assert.equal(canReserveOffering(null), false);
 });
