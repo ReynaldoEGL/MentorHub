@@ -5,7 +5,5 @@ export function errorHandler(error, req, res, next) {
   const message = error.code === 'LIMIT_FILE_SIZE'
     ? 'El archivo supera el límite de 10 MB.'
     : status === 500 ? 'Ocurrió un error interno. Intenta nuevamente.' : error.message;
-  const body = { message };
-  if (typeof error.code === 'string' && /^[A-Z_]+$/.test(error.code) && status < 500) body.code = error.code;
-  res.status(status).json(body);
+  res.status(status).json({ message });
 }
