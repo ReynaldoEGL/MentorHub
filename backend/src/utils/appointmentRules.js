@@ -25,3 +25,11 @@ export function canCancelAppointment(startAt, now = new Date(), minimumHours = 2
 // libera la tutoría para que otro mentorado (o el mismo) pueda reservarla.
 export const HOLDING_STATUSES = ['solicitada', 'confirmada', 'realizada'];
 export const HOLDING_STATUSES_SQL = HOLDING_STATUSES.map((status) => `'${status}'`).join(', ');
+
+// Texto de la notificación cuando cambia el estado de una tutoría.
+export function statusChangeMessage(status, topic, actorLabel) {
+  const verbs = {
+    confirmada: 'confirmó', rechazada: 'rechazó', cancelada: 'canceló', realizada: 'marcó como realizada',
+  };
+  return `${actorLabel} ${verbs[status] || 'actualizó'} la tutoría "${topic}".`;
+}
