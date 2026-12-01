@@ -95,6 +95,11 @@ Abre <http://localhost:5173> e inicia sesión con el administrador creado.
 | `UPLOAD_DIR` | Carpeta de archivos subidos (`./uploads`). |
 | `SMTP_*` | Datos del servidor de correo (opcionales en desarrollo). |
 
+## Despliegue en Render (plan gratuito)
+
+- El servicio se duerme tras ~15 minutos sin tráfico y los recordatorios (cron cada 15 minutos) solo corren mientras está despierto. Al arrancar procesa los recordatorios pendientes, pero para que lleguen a tiempo conviene un monitor externo gratuito (por ejemplo UptimeRobot) que consulte `https://TU-API/api/health` cada 5 minutos.
+- El disco del plan gratuito es efímero: los archivos subidos (`UPLOAD_DIR`) se pierden al reiniciar o redesplegar. Para producción real hay que usar almacenamiento externo (S3, Cloudflare R2, etc.).
+
 ## Pruebas
 
 ```bash
