@@ -2,6 +2,7 @@ import { pool } from '../db/pool.js';
 import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notifyUser } from '../services/notifications.js';
+import { buildPagination, parsePagination } from '../utils/pagination.js';
 import { canEditOffering, canAssignMentee } from '../utils/accessRules.js';
 import {
   requireAvailability, requireNoMentorConflict, requireNoMenteeConflict,
@@ -36,11 +37,15 @@ const offeringSelect = `
   LEFT JOIN users mentee ON mentee.id = a.mentee_id`;
 
 export const listOfferings = asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
   const params = [];
   const where = req.user.role === 'mentor' ? 'WHERE o.mentor_id = $1' : '';
   if (req.user.role === 'mentor') params.push(req.user.id);
-  const { rows } = await pool.query(`${offeringSelect} ${where} ORDER BY o.start_at DESC LIMIT 300`, params);
-  res.json({ offerings: rows });
+  const [list, total] = await Promise.all([
+    pool.query(`${offeringSelect} ${where} ORDER BY o.start_at DESC, o.id LIMIT ${limit} OFFSET ${offset}`, params),
+    pool.query(`SELECT COUNT(*)::int AS total FROM tutoring_offerings o ${where}`, params),
+  ]);
+  res.json({ offerings: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
 });
 
 export const listAssignableMentees = asyncHandler(async (_req, res) => {

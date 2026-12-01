@@ -1,6 +1,7 @@
 import { pool } from '../db/pool.js';
 import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { buildPagination, parsePagination } from '../utils/pagination.js';
 import { assertRoleChangeAllowed, assertAccountStatusChangeAllowed } from '../utils/adminAccountPolicy.js';
 
 export const updateOwnProfile = asyncHandler(async (req, res) => {
@@ -14,14 +15,18 @@ export const updateOwnProfile = asyncHandler(async (req, res) => {
 });
 
 export const listUsers = asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
   const search = `%${String(req.query.search || '').trim()}%`;
-  const { rows } = await pool.query(
-    `SELECT id, full_name, email, role, is_active, created_at
-     FROM users WHERE full_name ILIKE $1 OR email ILIKE $1
-     ORDER BY created_at DESC LIMIT 200`,
-    [search],
-  );
-  res.json({ users: rows });
+  const [list, total] = await Promise.all([
+    pool.query(
+      `SELECT id, full_name, email, role, is_active, created_at
+       FROM users WHERE full_name ILIKE $1 OR email ILIKE $1
+       ORDER BY created_at DESC, id LIMIT ${limit} OFFSET ${offset}`,
+      [search],
+    ),
+    pool.query('SELECT COUNT(*)::int AS total FROM users WHERE full_name ILIKE $1 OR email ILIKE $1', [search]),
+  ]);
+  res.json({ users: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
 });
 
 // No cambies roles ni desactives participantes mientras tengan tutorías futuras.

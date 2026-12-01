@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CalendarPlus2, Pencil, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api, { getApiError } from '../api/client';
+import Pagination from '../components/Pagination';
 
 const emptyForm = { topic: '', modality: 'presencial', location_or_link: '', start_at: '', end_at: '' };
 const dateLabel = (value) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -19,11 +20,13 @@ export default function TutoriasPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState(null);
 
   const load = useCallback(async () => {
-    const { data } = await api.get('/tutorias');
-    setOfferings(data.offerings);
-  }, []);
+    const { data } = await api.get('/tutorias', { params: { page } });
+    setOfferings(data.offerings); setPagination(data.pagination);
+  }, [page]);
   useEffect(() => { load().catch((err) => setError(getApiError(err))); }, [load]);
 
   const save = async (event) => {
@@ -84,7 +87,7 @@ export default function TutoriasPage() {
       </form>
     </section>
     <section className="panel table-panel">
-      <div className="panel-title"><h2>Tutorías publicadas</h2><span className="count-pill">{offerings.length}</span></div>
+      <div className="panel-title"><h2>Tutorías publicadas</h2><span className="count-pill">{pagination?.total ?? offerings.length}</span></div>
       <div className="table-scroll"><table><thead><tr><th>Materia</th><th>Fecha y hora</th><th>Modalidad</th><th>Estado</th><th>Estudiante asignado</th><th>Acciones</th></tr></thead><tbody>
         {offerings.map((item) => {
           const editable = item.status === 'abierta' && !item.appointment_id && new Date(item.start_at) > new Date();
@@ -103,6 +106,7 @@ export default function TutoriasPage() {
         })}
         {!offerings.length && <tr><td colSpan="6"><div className="empty-state">Aún no has publicado tutorías. Registra la primera en el formulario de arriba.</div></td></tr>}
       </tbody></table></div>
+      <Pagination pagination={pagination} onPageChange={setPage} />
     </section>
   </>;
 }

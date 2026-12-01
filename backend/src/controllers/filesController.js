@@ -4,6 +4,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { notifyUser } from '../services/notifications.js';
 import { canViewAppointment } from '../utils/accessRules.js';
 import { keepUploadedFile, storedFilePath } from '../middleware/upload.js';
+import { buildPagination, parsePagination } from '../utils/pagination.js';
 import { env } from '../config/env.js';
 import { access, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -121,12 +122,14 @@ export const createDocumentRequest = asyncHandler(async (req, res) => {
 });
 
 export const listDocumentRequests = asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query, { defaultLimit: 12, maxLimit: 50 });
   const params = [];
   let where = '';
   if (req.user.role !== 'admin') {
     params.push(req.user.id);
     where = 'WHERE (dr.requester_id = $1 OR dr.recipient_id = $1)';
   }
+  const total = await pool.query(`SELECT COUNT(*)::int AS total FROM document_requests dr ${where}`, params);
   const { rows } = await pool.query(
     `SELECT dr.*, a.topic, requester.full_name AS requester_name, recipient.full_name AS recipient_name,
        dd.id AS delivery_id, dd.original_name AS delivery_name, dd.mime_type AS delivery_mime,
@@ -136,10 +139,10 @@ export const listDocumentRequests = asyncHandler(async (req, res) => {
      JOIN users requester ON requester.id = dr.requester_id
      JOIN users recipient ON recipient.id = dr.recipient_id
      LEFT JOIN document_deliveries dd ON dd.request_id = dr.id
-     ${where} ORDER BY dr.due_at ASC`,
+     ${where} ORDER BY dr.due_at ASC, dr.id LIMIT ${limit} OFFSET ${offset}`,
     params,
   );
-  res.json({ requests: rows });
+  res.json({ requests: rows, pagination: buildPagination(total.rows[0].total, page, limit) });
 });
 
 export const deliverDocument = asyncHandler(async (req, res) => {
