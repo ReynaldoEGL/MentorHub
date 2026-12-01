@@ -106,7 +106,7 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
   const recipients = [...new Set([appointment.mentor_id, appointment.mentee_id].filter((id) => id !== req.user.id))];
   await Promise.all(recipients.map((id) => notifyUser(
     id, `tutoria_${nextStatus}`, `La tutoría "${appointment.topic}" cambió a: ${nextStatus}.`,
-    'appointment', appointment.id, 'Actualización de tutoría',
+    'appointment', appointment.id, 'Actualización de tu tutoría en MentorHub',
   )));
   res.json({ appointment });
 });
@@ -162,7 +162,7 @@ export const rescheduleAppointment = asyncHandler(async (req, res) => {
   finally { client.release(); }
   await Promise.all([appointment.mentor_id, appointment.mentee_id].map((id) => notifyUser(
     id, 'tutoria_reprogramada', `Administración modificó el horario de "${appointment.topic}".`,
-    'appointment', appointment.id, 'Tutoría reprogramada',
+    'appointment', appointment.id, 'Tu tutoría fue reprogramada',
   )));
   res.json({ appointment });
 });
