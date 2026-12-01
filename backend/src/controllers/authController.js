@@ -75,9 +75,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
       [rows[0].id, tokenHash],
     );
     const frontendUrl = env.frontendUrls[0];
-    // Sin await: el correo se envía en segundo plano y el tiempo de respuesta no
-    // depende de que la cuenta exista (sendEmail nunca lanza errores).
-    sendEmail({
+    await sendEmail({
       to: rows[0].email,
       subject: 'Recuperación de contraseña - MentorHub',
       text: `Se solicitó restablecer tu contraseña. Abre este enlace dentro de los próximos 30 minutos: ${frontendUrl}/restablecer?token=${rawToken}`,

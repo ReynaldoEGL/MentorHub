@@ -15,6 +15,4 @@ export function getApiError(error) {
   return error?.response?.data?.message || error?.message || 'No fue posible completar la solicitud.';
 }
 
-export const getApiErrorCode = (error) => error?.response?.data?.code;
-
 export default api;
