@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CircleX, ExternalLink } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CircleX, Download, ExternalLink, FilterX } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api, { getApiError, getApiErrorCode } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -13,17 +13,40 @@ export default function AppointmentsPage() {
   const [appointments, setAppointments] = useState([]);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [filter, setFilter] = useState('todas');
+  const [filters, setFilters] = useState({ estado: '', desde: '', hasta: '', persona: '' });
+  const [personaQuery, setPersonaQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState(null);
   const [summary, setSummary] = useState(null);
+  // El nombre se envía con una pequeña espera para no consultar la API en cada tecla.
+  useEffect(() => {
+    const timer = setTimeout(() => setPersonaQuery(filters.persona.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [filters.persona]);
+  const activeFilters = useMemo(() => {
+    const result = {};
+    if (filters.estado) result.estado = filters.estado;
+    if (filters.desde) result.desde = filters.desde;
+    if (filters.hasta) result.hasta = filters.hasta;
+    if (personaQuery) result.persona = personaQuery;
+    return result;
+  }, [filters.estado, filters.desde, filters.hasta, personaQuery]);
+  const hasFilters = Object.keys(activeFilters).length > 0 || Boolean(filters.persona);
+  const setFilter = (key) => (event) => { setFilters((old) => ({ ...old, [key]: event.target.value })); setPage(1); };
+  const clearFilters = () => { setFilters({ estado: '', desde: '', hasta: '', persona: '' }); setPersonaQuery(''); setPage(1); };
+  const exportCsv = async () => {
+    try {
+      const { data } = await api.get('/admin/reportes/citas.csv', { params: activeFilters, responseType: 'blob' });
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a'); link.href = url; link.download = 'mentorhub-tutorias.csv'; link.click(); URL.revokeObjectURL(url);
+    } catch (err) { setError(getApiError(err)); }
+  };
   const load = useCallback(async () => {
-    const params = { page };
-    if (filter !== 'todas') params.estado = filter;
+    const params = { page, ...activeFilters };
     const { data } = await api.get('/citas', { params });
     setAppointments(data.appointments); setPagination(data.pagination); setSummary(data.summary);
-  }, [page, filter]);
+  }, [page, activeFilters]);
   useEffect(() => { load().catch((err) => setError(getApiError(err))); }, [load]);
 
   const updateStatus = async (item, status, force = false) => {
@@ -50,9 +73,16 @@ export default function AppointmentsPage() {
     {error && <div className="form-error detail-alert">{error}</div>}
     {message && <div className="form-success detail-alert">{message}</div>}
     <section className="panel table-panel"><div className="table-toolbar"><div className="panel-title"><h2>Historial de tutorías</h2></div>
-      <select className="compact-select" value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }}><option value="todas">Todos los estados</option>
-        {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select></div>
+      {user?.role === 'admin' && <button className="button button-outline button-small" onClick={exportCsv} title="Exporta con los filtros aplicados"><Download size={14}/> Exportar CSV</button>}</div>
+      <div className="history-filters">
+        <select className="compact-select" value={filters.estado} onChange={setFilter('estado')} aria-label="Estado"><option value="">Todos los estados</option>
+          {Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <label className="filter-field">Desde<input type="date" value={filters.desde} max={filters.hasta || undefined} onChange={setFilter('desde')} /></label>
+        <label className="filter-field">Hasta<input type="date" value={filters.hasta} min={filters.desde || undefined} onChange={setFilter('hasta')} /></label>
+        <input className="filter-search" value={filters.persona} onChange={setFilter('persona')} placeholder={user?.role === 'mentor' ? 'Buscar mentorado' : user?.role === 'mentorado' ? 'Buscar mentor' : 'Buscar mentor o mentorado'} aria-label="Persona" />
+        {hasFilters && <button className="button button-outline button-small" onClick={clearFilters}><FilterX size={14}/> Limpiar</button>}
+      </div>
       <div className="table-scroll"><table><thead><tr><th>Tutoría</th><th>Mentor</th><th>Tutorado</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
         {appointments.map((item) => <tr key={item.id}><td><strong>{item.topic}</strong><span className="table-sub">{item.modality === 'en_linea' ? 'En línea' : 'Presencial'}</span></td>
           <td>{item.mentor_name}</td><td>{item.mentee_name}</td><td>{formatDate(item.start_at)}<span className="table-sub">hasta {new Date(item.end_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</span></td>
@@ -62,7 +92,7 @@ export default function AppointmentsPage() {
             {user?.role === 'admin' && item.status === 'solicitada' && !item.offering_id && <><button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'confirmada')}>Aceptar antigua</button><button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'rechazada')}>Rechazar</button></>}
             {['solicitada', 'confirmada'].includes(item.status) && new Date(item.start_at) > new Date() && <button disabled={busy} className="icon-button danger" onClick={() => updateStatus(item, 'cancelada')} title="Cancelar tutoría"><CircleX size={15}/></button>}
           </div></td></tr>)}
-        {!appointments.length && <tr><td colSpan="6"><div className="empty-state">No hay tutorías para este filtro.</div></td></tr>}
+        {!appointments.length && <tr><td colSpan="6"><div className="empty-state">{hasFilters ? 'No hay tutorías con esos filtros.' : 'Todavía no hay tutorías.'}</div></td></tr>}
       </tbody></table></div>
       <Pagination pagination={pagination} onPageChange={setPage} />
     </section>
