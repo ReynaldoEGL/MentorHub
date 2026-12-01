@@ -21,7 +21,7 @@ Sistema web para gestionar mentorías (tutorías) académicas. Los **mentores** 
 ```
 MentorHub/
 ├── backend/
-│   ├── migrations/     # SQL de la base de datos (se aplican en orden)
+│   ├── migrations/     # SQL de la base de datos (cada archivo se aplica una sola vez, en orden)
 │   ├── scripts/        # seed-admin.js
 │   ├── src/
 │   │   ├── controllers/  routes/  middleware/  services/  utils/  db/  config/
@@ -63,6 +63,8 @@ DATABASE_SSL=false
 JWT_SECRET=una-clave-larga-de-al-menos-32-caracteres
 ```
 
+`npm run migrate` aplica solo las migraciones nuevas y las registra en la tabla `schema_migrations`, así que es seguro ejecutarlo en cada despliegue.
+
 Comprueba que funciona en <http://localhost:4000/api/health>.
 
 ### 3. Frontend (puerto 5173)
@@ -87,10 +89,16 @@ Abre <http://localhost:5173> e inicia sesión con el administrador creado.
 | `JWT_SECRET` | Clave de firma de los tokens (mínimo 32 caracteres). |
 | `JWT_EXPIRES_IN` | Duración del token (por defecto `8h`). |
 | `FRONTEND_URL` | Origen(es) permitidos por CORS, separados por coma. |
+| `TRUST_PROXY` | Saltos de proxy en los que confiar para leer la IP real (Render = `1`). Vacío: `1` en producción y ninguno en desarrollo. |
 | `APP_TIMEZONE` | Zona horaria institucional (`America/Mexico_City`). |
 | `CANCELLATION_MIN_HOURS` | Anticipación mínima para cancelar una tutoría (24). El administrador puede forzar la cancelación. |
 | `UPLOAD_DIR` | Carpeta de archivos subidos (`./uploads`). |
 | `SMTP_*` | Datos del servidor de correo (opcionales en desarrollo). |
+
+## Despliegue en Render (plan gratuito)
+
+- El servicio se duerme tras ~15 minutos sin tráfico y los recordatorios (cron cada 15 minutos) solo corren mientras está despierto. Al arrancar procesa los recordatorios pendientes, pero para que lleguen a tiempo conviene un monitor externo gratuito (por ejemplo UptimeRobot) que consulte `https://TU-API/api/health` cada 5 minutos.
+- El disco del plan gratuito es efímero: los archivos subidos (`UPLOAD_DIR`) se pierden al reiniciar o redesplegar. Para producción real hay que usar almacenamiento externo (S3, Cloudflare R2, etc.).
 
 ## Pruebas
 
