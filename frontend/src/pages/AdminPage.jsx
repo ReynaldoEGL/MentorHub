@@ -82,7 +82,7 @@ export default function AdminPage() {
     {message && <div className="form-success detail-alert">{message}</div>}
     {stats && <div className="stats-grid admin-stats">{[
       ['Usuarios activos', stats.active_users], ['Mentores activos', stats.active_mentors],
-      ['Tutorías asignadas', stats.total_appointments], ['Ofertas sin asignar', stats.open_offerings],
+      ['Total de citas', stats.total_appointments], ['Tutorías libres', stats.open_offerings],
       ['Confirmadas', stats.confirmed_appointments], ['Realizadas', stats.completed_appointments],
       ['Canceladas', stats.cancelled_appointments], ['Total de usuarios', stats.total_users],
       ['Documentos pendientes', stats.pending_documents], ['Documentos por revisar', stats.documents_to_review],
@@ -103,7 +103,7 @@ export default function AdminPage() {
       <div className="table-scroll"><table><thead><tr><th>Tutoría</th><th>Mentor</th><th>Fecha</th><th>Estado</th><th>Tutorado</th><th>Acción</th></tr></thead><tbody>
         {offerings.map((item) => {
           const available = item.status === 'abierta' && !item.appointment_id && new Date(item.start_at) > new Date();
-          const status = item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_id ? 'Asignada' : available ? 'Sin asignar' : 'Vencida';
+          const status = item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_status === 'solicitada' ? 'Reservada (por confirmar)' : item.appointment_id ? 'Asignada' : available ? 'Sin asignar' : 'Vencida';
           return <tr key={item.id}>
             <td><strong>{item.topic}</strong><span className="table-sub">{item.modality === 'en_linea' ? 'En línea' : 'Presencial'}</span></td>
             <td>{item.mentor_name}</td><td>{formatted(item.start_at)}</td>

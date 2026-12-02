@@ -88,14 +88,14 @@ export default function TutoriasPage() {
     </section>
     <section className="panel table-panel">
       <div className="panel-title"><h2>Tutorías publicadas</h2><span className="count-pill">{pagination?.total ?? offerings.length}</span></div>
-      <div className="table-scroll"><table><thead><tr><th>Materia</th><th>Fecha y hora</th><th>Modalidad</th><th>Estado</th><th>Estudiante asignado</th><th>Acciones</th></tr></thead><tbody>
+      <div className="table-scroll"><table><thead><tr><th>Materia</th><th>Fecha y hora</th><th>Modalidad</th><th>Estado</th><th>Mentorado</th><th>Acciones</th></tr></thead><tbody>
         {offerings.map((item) => {
           const editable = item.status === 'abierta' && !item.appointment_id && new Date(item.start_at) > new Date();
           return <tr key={item.id}>
             <td><strong>{item.topic}</strong></td><td>{dateLabel(item.start_at)}</td>
             <td>{item.modality === 'en_linea' ? 'En línea' : 'Presencial'}</td>
-            <td><span className={`status status-${item.status === 'cancelada' ? 'cancelada' : item.appointment_id ? 'confirmada' : 'solicitada'}`}>{item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_id ? 'Asignada' : 'Pendiente de asignación'}</span></td>
-            <td>{item.mentee_name || 'Sin asignar'}</td>
+            <td><span className={`status status-${item.status === 'cancelada' ? 'cancelada' : item.appointment_id ? 'confirmada' : 'solicitada'}`}>{item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_status === 'solicitada' ? 'Solicitud por confirmar' : item.appointment_id ? 'Confirmada' : 'Disponible para reservar'}</span></td>
+            <td>{item.mentee_name || 'Sin reserva'}</td>
             <td><div className="action-row">
               {item.appointment_id ? <Link className="text-action" to={`/app/citas/${item.appointment_id}`}>Abrir cita</Link> : editable ? <>
                 <button type="button" disabled={busy} className="icon-button" title="Editar tutoría" onClick={() => edit(item)}><Pencil size={15}/></button>

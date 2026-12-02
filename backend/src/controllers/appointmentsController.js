@@ -2,8 +2,10 @@ import { pool } from '../db/pool.js';
 import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notifyUser } from '../services/notifications.js';
-import { canViewAppointment } from '../utils/accessRules.js';
-import { canCancelAppointment, hoursUntil } from '../utils/appointmentRules.js';
+import {
+  canViewAppointment, canResolveRequest, cancellationActor, canRescheduleAppointment, cancellationFreesOffering,
+} from '../utils/accessRules.js';
+import { canCancelAppointment, hoursUntil, statusChangeMessage } from '../utils/appointmentRules.js';
 import { env } from '../config/env.js';
 import { buildPagination, parsePagination } from '../utils/pagination.js';
 import {
@@ -73,6 +75,7 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
   const nextStatus = req.body.status;
   const client = await pool.connect();
   let appointment;
+  let cancelledBy = null;
   try {
     await client.query('BEGIN');
     const beforeLock = await client.query('SELECT mentor_id, mentee_id FROM appointments WHERE id = $1', [req.params.id]);
@@ -93,19 +96,42 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
       if (item.status !== 'confirmada') throw new HttpError(409, 'La tutoría debe estar confirmada.');
       if (new Date(item.end_at) > new Date()) throw new HttpError(400, 'La tutoría podrá marcarse realizada después de su hora de término.');
     } else if (['confirmada', 'rechazada'].includes(nextStatus)) {
-      if (req.user.role !== 'admin') throw new HttpError(403, 'Solo administración puede confirmar o rechazar solicitudes antiguas.');
-      if (item.offering_id || item.status !== 'solicitada') throw new HttpError(409, 'Solo se pueden resolver las solicitudes anteriores a esta actualización.');
-      auditAction = nextStatus === 'confirmada' ? 'confirmada_legacy' : 'rechazada_legacy';
-      if (nextStatus === 'confirmada') {
-        await validateForLegacyConfirmation(client, item);
+      if (canResolveRequest(req.user, item)) {
+        // El mentor responde a la solicitud de un mentorado (RF-07).
+        if (item.status !== 'solicitada') throw new HttpError(409, 'Esta solicitud ya fue resuelta.');
+        if (nextStatus === 'confirmada') {
+          if (new Date(item.start_at) <= new Date()) throw new HttpError(409, 'La tutoría ya comenzó. Rechaza la solicitud.');
+          await requireNoMentorConflict(client, item.mentor_id, item.start_at, item.end_at, item.offering_id, item.id);
+          await requireNoMenteeConflict(client, item.mentee_id, item.start_at, item.end_at, item.id);
+          if (!item.offering_id) await requireAvailability(client, item.mentor_id, item.start_at, item.end_at);
+        }
+        auditAction = nextStatus;
+      } else if (req.user.role === 'admin') {
+        if (item.offering_id || item.status !== 'solicitada') throw new HttpError(409, 'Solo se pueden resolver las solicitudes anteriores a esta actualización.');
+        auditAction = nextStatus === 'confirmada' ? 'confirmada_legacy' : 'rechazada_legacy';
+        if (nextStatus === 'confirmada') {
+          await validateForLegacyConfirmation(client, item);
+        }
+      } else {
+        throw new HttpError(403, 'Solo el mentor de la tutoría puede confirmar o rechazar la solicitud.');
       }
     } else if (nextStatus === 'cancelada') {
-      if (req.user.role !== 'admin') throw new HttpError(403, 'Solo el administrador puede cancelar una asignación.');
+      cancelledBy = cancellationActor(req.user, item);
+      if (!cancelledBy) throw new HttpError(403, 'No puedes cancelar esta tutoría.');
       if (!['confirmada', 'solicitada'].includes(item.status)) throw new HttpError(409, 'Esta tutoría ya no puede cancelarse.');
       auditAction = 'cancelada';
-      // Regla de anticipación mínima: el administrador puede saltársela enviando
-      // force: true (queda registrado en la auditoría de la asignación).
+      auditDetails = { por: cancelledBy };
+      // Regla de anticipación mínima (RF-08): mentor y mentorado deben cancelar con al menos
+      // CANCELLATION_MIN_HOURS de anticipación. El administrador puede saltársela con
+      // force: true (queda registrado en la bitácora).
       if (!canCancelAppointment(item.start_at, new Date(), env.cancellationMinHours)) {
+        if (cancelledBy !== 'admin') {
+          throw new HttpError(
+            409,
+            `Solo se puede cancelar con al menos ${env.cancellationMinHours} horas de anticipación. Si es urgente, contacta a administración.`,
+            'CANCELACION_TARDIA',
+          );
+        }
         if (req.body?.force !== true) {
           throw new HttpError(
             409,
@@ -113,7 +139,7 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
             'CANCELACION_TARDIA',
           );
         }
-        auditDetails = { forzada: true, horas_restantes: Number(hoursUntil(item.start_at).toFixed(2)), minimo_horas: env.cancellationMinHours };
+        auditDetails = { por: 'admin', forzada: true, horas_restantes: Number(hoursUntil(item.start_at).toFixed(2)), minimo_horas: env.cancellationMinHours };
       }
     } else {
       throw new HttpError(400, 'Transición de estado no permitida.');
@@ -124,7 +150,9 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
       [nextStatus, notes, item.id],
     );
     appointment = updated.rows[0];
-    if (nextStatus === 'cancelada' && item.offering_id) {
+    // Cancela el mentorado: la tutoría vuelve a estar disponible. Cancela el mentor o
+    // administración: la tutoría se retira. Si el mentor rechaza, la tutoría también queda libre.
+    if (nextStatus === 'cancelada' && item.offering_id && !cancellationFreesOffering(cancelledBy)) {
       await client.query("UPDATE tutoring_offerings SET status = 'cancelada', updated_at = NOW() WHERE id = $1", [item.offering_id]);
     }
     if (auditAction) {
@@ -138,8 +166,9 @@ export const updateAppointmentStatus = asyncHandler(async (req, res) => {
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
   const recipients = [...new Set([appointment.mentor_id, appointment.mentee_id].filter((id) => id !== req.user.id))];
+  const actorLabel = req.user.role === 'admin' ? 'Administración' : req.user.full_name;
   await Promise.all(recipients.map((id) => notifyUser(
-    id, `tutoria_${nextStatus}`, `La tutoría "${appointment.topic}" cambió a: ${nextStatus}.`,
+    id, `tutoria_${nextStatus}`, statusChangeMessage(nextStatus, appointment.topic, actorLabel),
     'appointment', appointment.id, 'Actualización de tu tutoría en MentorHub',
   )));
   res.json({ appointment });
@@ -153,7 +182,9 @@ async function validateForLegacyConfirmation(client, item) {
 }
 
 export const rescheduleAppointment = asyncHandler(async (req, res) => {
-  if (req.user.role !== 'admin') throw new HttpError(403, 'Solo administración puede reprogramar tutorías asignadas.');
+  if (req.user.role === 'mentorado') {
+    throw new HttpError(403, 'Para cambiar de horario cancela tu tutoría y reserva otra disponible.');
+  }
   const startAt = req.body?.start_at;
   const endAt = req.body?.end_at;
   validateSessionTimes(startAt, endAt);
@@ -164,6 +195,7 @@ export const rescheduleAppointment = asyncHandler(async (req, res) => {
     const initial = await client.query('SELECT * FROM appointments WHERE id = $1', [req.params.id]);
     if (!initial.rows[0]) throw new HttpError(404, 'Tutoría no encontrada.');
     const origin = initial.rows[0];
+    if (!canRescheduleAppointment(req.user, origin)) throw new HttpError(403, 'Solo el mentor de la tutoría o administración pueden reprogramarla.');
     for (const userId of [origin.mentor_id, origin.mentee_id].sort()) {
       await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
     }
@@ -171,6 +203,10 @@ export const rescheduleAppointment = asyncHandler(async (req, res) => {
     const item = locked.rows[0];
     if (!['solicitada', 'confirmada'].includes(item.status)) throw new HttpError(409, 'Esta tutoría ya no puede reprogramarse.');
     if (new Date(item.start_at) <= new Date()) throw new HttpError(409, 'No se pueden reprogramar tutorías que ya comenzaron.');
+    // El mentor también respeta la anticipación mínima; administración puede reprogramar siempre.
+    if (req.user.role === 'mentor' && !canCancelAppointment(item.start_at, new Date(), env.cancellationMinHours)) {
+      throw new HttpError(409, `Solo puedes reprogramar con al menos ${env.cancellationMinHours} horas de anticipación. Si es urgente, contacta a administración.`, 'REPROGRAMACION_TARDIA');
+    }
     await requireAvailability(client, item.mentor_id, startAt, endAt);
     await requireNoMentorConflict(client, item.mentor_id, startAt, endAt, item.offering_id, item.id);
     await requireNoMenteeConflict(client, item.mentee_id, startAt, endAt, item.id);
@@ -189,13 +225,14 @@ export const rescheduleAppointment = asyncHandler(async (req, res) => {
     await client.query(
       `INSERT INTO tutoring_assignment_audit (appointment_id, offering_id, actor_id, mentee_id, action,
         details) VALUES ($1,$2,$3,$4,'reprogramada',$5::jsonb)`,
-      [item.id, item.offering_id, req.user.id, item.mentee_id, JSON.stringify({ old_start: item.start_at, old_end: item.end_at, new_start: startAt, new_end: endAt })],
+      [item.id, item.offering_id, req.user.id, item.mentee_id, JSON.stringify({ por: req.user.role, old_start: item.start_at, old_end: item.end_at, new_start: startAt, new_end: endAt })],
     );
     await client.query('COMMIT');
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
-  await Promise.all([appointment.mentor_id, appointment.mentee_id].map((id) => notifyUser(
-    id, 'tutoria_reprogramada', `Administración modificó el horario de "${appointment.topic}".`,
+  const rescheduledBy = req.user.role === 'admin' ? 'Administración' : req.user.full_name;
+  await Promise.all([appointment.mentor_id, appointment.mentee_id].filter((id) => id !== req.user.id).map((id) => notifyUser(
+    id, 'tutoria_reprogramada', `${rescheduledBy} modificó el horario de "${appointment.topic}".`,
     'appointment', appointment.id, 'Tu tutoría fue reprogramada',
   )));
   res.json({ appointment });
