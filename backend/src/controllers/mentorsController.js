@@ -2,24 +2,40 @@ import { pool } from '../db/pool.js';
 import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { buildPagination, parsePagination } from '../utils/pagination.js';
+import { buildMentorFilter } from '../utils/mentorFilters.js';
 
+// Directorio de mentores (administrador y mentorado). Incluye a los mentores que aún no
+// llenaron su perfil. Filtros: ?search=texto  ?area=Matemáticas  Paginación: ?page&limit.
 export const listMentors = asyncHandler(async (req, res) => {
   const { page, limit, offset } = parsePagination(req.query);
-  const search = `%${String(req.query.search || '').trim()}%`;
-  const filter = `FROM users u INNER JOIN mentor_profiles mp ON mp.user_id = u.id
-     WHERE u.role = 'mentor' AND u.is_active = TRUE
-       AND (u.full_name ILIKE $1 OR mp.description ILIKE $1 OR array_to_string(mp.areas, ',') ILIKE $1)`;
+  const { where, params } = buildMentorFilter({ search: req.query.search, area: req.query.area });
+  const from = 'FROM users u LEFT JOIN mentor_profiles mp ON mp.user_id = u.id';
   const [list, total] = await Promise.all([
-    pool.query(`SELECT u.id, u.full_name, mp.areas, mp.description ${filter} ORDER BY u.full_name, u.id LIMIT ${limit} OFFSET ${offset}`, [search]),
-    pool.query(`SELECT COUNT(*)::int AS total ${filter}`, [search]),
+    pool.query(
+      `SELECT u.id, u.full_name, COALESCE(mp.areas, '{}') AS areas, COALESCE(mp.description, '') AS description
+       ${from} WHERE ${where} ORDER BY u.full_name, u.id LIMIT ${limit} OFFSET ${offset}`,
+      params,
+    ),
+    pool.query(`SELECT COUNT(*)::int AS total ${from} WHERE ${where}`, params),
   ]);
   res.json({ mentors: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
 });
 
+// Áreas que ofrecen los mentores activos, para llenar el filtro del directorio.
+export const listMentorAreas = asyncHandler(async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT DISTINCT item AS area
+     FROM users u JOIN mentor_profiles mp ON mp.user_id = u.id, unnest(mp.areas) AS item
+     WHERE u.role = 'mentor' AND u.is_active = TRUE AND item <> ''
+     ORDER BY item`,
+  );
+  res.json({ areas: rows.map((row) => row.area) });
+});
+
 export const getMentor = asyncHandler(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT u.id, u.full_name, mp.areas, mp.description
-     FROM users u INNER JOIN mentor_profiles mp ON mp.user_id = u.id
+    `SELECT u.id, u.full_name, COALESCE(mp.areas, '{}') AS areas, COALESCE(mp.description, '') AS description
+     FROM users u LEFT JOIN mentor_profiles mp ON mp.user_id = u.id
      WHERE u.id = $1 AND u.role = 'mentor' AND u.is_active = TRUE`,
     [req.params.id],
   );

@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Bell, CalendarDays, GraduationCap, LayoutDashboard, LogOut, Settings } from 'lucide-react';
+import { Bell, CalendarDays, GraduationCap, LayoutDashboard, LogOut, Users, Settings } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/client';
 
@@ -17,6 +17,7 @@ export default function Layout() {
   }, []);
   const links = [
     { to: '/app', label: 'Resumen', icon: LayoutDashboard, end: true },
+    ...(user?.role !== 'mentor' ? [{ to: '/app/mentores', label: 'Directorio de mentores', icon: Users }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/tutorias', label: 'Mis tutorías ofertadas', icon: GraduationCap }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/disponibilidad', label: 'Mi disponibilidad', icon: CalendarDays }] : []),
     { to: '/app/citas', label: user?.role === 'admin' ? 'Todas las tutorías' : 'Mis tutorías asignadas', icon: GraduationCap },
