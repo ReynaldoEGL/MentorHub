@@ -1,5 +1,7 @@
 import { pool } from '../db/pool.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { buildAppointmentFilters } from '../utils/appointmentFilters.js';
+import { env } from '../config/env.js';
 
 export const getStatistics = asyncHandler(async (req, res) => {
   const [users, appointments, documents, mentors, openOfferings, byMentor] = await Promise.all([
@@ -60,12 +62,17 @@ function csvCell(value) {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
+// Respeta los mismos filtros que el historial: ?estado ?desde ?hasta ?persona ?proximas.
 export const exportAppointmentsCsv = asyncHandler(async (req, res) => {
+  const params = [];
+  const conditions = buildAppointmentFilters(req.query, { role: 'admin', timezone: env.timezone, params });
   const { rows } = await pool.query(
     `SELECT a.id, a.topic, mentor.full_name AS mentor, mentee.full_name AS mentorado,
        a.start_at, a.end_at, a.modality, a.status, a.created_at
      FROM appointments a JOIN users mentor ON mentor.id = a.mentor_id
-     JOIN users mentee ON mentee.id = a.mentee_id ORDER BY a.start_at DESC`,
+     JOIN users mentee ON mentee.id = a.mentee_id
+     ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY a.start_at DESC, a.id`,
+    params,
   );
   const columns = ['id', 'tema', 'mentor', 'mentorado', 'inicio', 'fin', 'modalidad', 'estado', 'creada'];
   const lines = [columns.map(csvCell).join(',')];
