@@ -1,19 +1,29 @@
 # MentorHub
 
-Sistema web para gestionar mentorías (tutorías) académicas. Los **mentores** publican su disponibilidad y sus tutorías, el **administrador** asigna a cada tutorado y, después de la sesión, mentor y mentorado intercambian **evidencias** y **documentos** con fecha límite dentro de la misma plataforma.
+Sistema web para gestionar mentorías (tutorías) académicas. Los **mentores** publican su disponibilidad y sus tutorías, los **mentorados** las reservan desde un calendario (o el **administrador** las asigna) y, después de la sesión, mentor y mentorado intercambian **evidencias** y **documentos** con fecha límite dentro de la misma plataforma.
 
 ## Roles
 
 | Rol | Qué puede hacer |
 |---|---|
-| Administrador | Gestiona usuarios y roles, asigna tutorados a tutorías, cancela o reprograma, ve estadísticas y exporta CSV. |
-| Mentor | Publica disponibilidad y tutorías, marca tutorías como realizadas, registra notas, revisa evidencias y solicita documentos. |
-| Mentorado | Consulta sus tutorías asignadas, sube evidencias y entrega los documentos que le solicitan. |
+| Administrador | Gestiona usuarios y roles, asigna tutorados directamente (queda confirmada), cancela o reprograma, ve estadísticas y exporta CSV con filtros. |
+| Mentor | Publica disponibilidad y tutorías, confirma o rechaza solicitudes, cancela o reprograma, marca tutorías como realizadas, registra notas, revisa evidencias y solicita documentos. |
+| Mentorado | Consulta el directorio de mentores, reserva tutorías disponibles en el calendario, cancela con anticipación, sube evidencias y entrega los documentos que le solicitan. |
+
+## Flujo de reserva
+
+1. El **mentor** publica una tutoría (tema, modalidad, horario) dentro de su disponibilidad.
+2. El **mentorado** la encuentra en *Reservar tutoría* (calendario con filtros por área, mentor y modalidad) o desde el *Directorio de mentores*, y la solicita. La cita queda **solicitada** y el horario se retiene.
+3. El **mentor** la **confirma** o la **rechaza**. Si la rechaza, la tutoría vuelve a estar disponible. Ambos reciben notificación (y correo si SMTP está configurado).
+4. **Cancelar:** el mentor o el mentorado pueden cancelar con al menos `CANCELLATION_MIN_HOURS` horas de anticipación (24 por defecto). Si cancela el mentorado, la tutoría se libera; si cancela el mentor, se retira. El administrador puede forzar una cancelación tardía.
+5. **Reprogramar:** el mentor (con la misma anticipación mínima) y el administrador pueden cambiar el horario directamente. El mentorado cancela y reserva otra tutoría.
+6. **Asignación directa:** el administrador puede asignar un tutorado a una tutoría publicada; nace **confirmada**.
+7. El historial (*Mis tutorías*) se filtra por estado, fechas y persona; el administrador exporta el CSV con esos mismos filtros. *Mi calendario* muestra las citas propias.
 
 ## Tecnologías
 
 - **Backend:** Node.js 22–24, Express 5, PostgreSQL (`pg`), JWT, bcryptjs, Multer, Nodemailer, node-cron.
-- **Frontend:** React 19, Vite, React Router, Axios.
+- **Frontend:** React 19, Vite, React Router, Axios, FullCalendar.
 - **Despliegue:** API en Render (`render.yaml`) y frontend en Vercel (`frontend/vercel.json`).
 
 ## Estructura
