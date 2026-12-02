@@ -38,7 +38,8 @@ async function assertNoActiveResponsibilities(client, userId) {
          AND status IN ('solicitada', 'confirmada') AND end_at >= NOW()) AS appointments,
        EXISTS (SELECT 1 FROM tutoring_offerings WHERE mentor_id = $1
          AND status = 'abierta' AND start_at >= NOW()
-         AND NOT EXISTS (SELECT 1 FROM appointments WHERE offering_id = tutoring_offerings.id)) AS offers`,
+         AND NOT EXISTS (SELECT 1 FROM appointments WHERE offering_id = tutoring_offerings.id
+           AND status IN ('solicitada', 'confirmada', 'realizada'))) AS offers`,
     [userId],
   );
   if (rows[0].appointments || rows[0].offers) {

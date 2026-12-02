@@ -17,6 +17,7 @@ export default function Layout() {
   }, []);
   const links = [
     { to: '/app', label: 'Resumen', icon: LayoutDashboard, end: true },
+    ...(user?.role === 'mentorado' ? [{ to: '/app/reservar', label: 'Reservar tutoría', icon: CalendarDays }] : []),
     ...(user?.role !== 'mentor' ? [{ to: '/app/mentores', label: 'Directorio de mentores', icon: Users }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/tutorias', label: 'Mis tutorías ofertadas', icon: GraduationCap }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/disponibilidad', label: 'Mi disponibilidad', icon: CalendarDays }] : []),

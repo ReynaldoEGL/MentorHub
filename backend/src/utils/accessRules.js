@@ -13,3 +13,7 @@ export function canEditOffering(user, offering) {
 export function canAssignMentee(user) {
   return Boolean(user && user.role === 'admin');
 }
+
+export function canReserveOffering(user) {
+  return Boolean(user && user.role === 'mentorado');
+}

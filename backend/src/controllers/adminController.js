@@ -22,7 +22,8 @@ export const getStatistics = asyncHandler(async (req, res) => {
     // Tutorías publicadas, futuras y todavía sin tutorado asignado.
     pool.query(`SELECT COUNT(*)::int AS total FROM tutoring_offerings o
       WHERE o.status = 'abierta' AND o.start_at > NOW()
-        AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.offering_id = o.id)`),
+        AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.offering_id = o.id
+          AND a.status IN ('solicitada', 'confirmada', 'realizada'))`),
     pool.query(`SELECT u.id AS mentor_id, u.full_name AS mentor_name,
       COUNT(a.id)::int AS total,
       COUNT(a.id) FILTER (WHERE a.status = 'confirmada')::int AS confirmed,
