@@ -20,6 +20,7 @@ export default function Layout() {
     ...(user?.role === 'mentorado' ? [{ to: '/app/reservar', label: 'Reservar tutoría', icon: CalendarDays }] : []),
     ...(user?.role !== 'mentor' ? [{ to: '/app/mentores', label: 'Directorio de mentores', icon: Users }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/tutorias', label: 'Mis tutorías ofertadas', icon: GraduationCap }] : []),
+    ...(['mentor', 'mentorado'].includes(user?.role) ? [{ to: '/app/calendario', label: 'Mi calendario', icon: CalendarDays }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/disponibilidad', label: 'Mi disponibilidad', icon: CalendarDays }] : []),
     { to: '/app/citas', label: user?.role === 'admin' ? 'Todas las tutorías' : 'Mis tutorías', icon: GraduationCap },
     { to: '/app/documentos', label: 'Documentos', icon: Bell },
