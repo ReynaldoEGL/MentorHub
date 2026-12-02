@@ -3,7 +3,10 @@ import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notifyUser } from '../services/notifications.js';
 import { buildPagination, parsePagination } from '../utils/pagination.js';
-import { canEditOffering, canAssignMentee } from '../utils/accessRules.js';
+import { canEditOffering, canAssignMentee, canReserveOffering } from '../utils/accessRules.js';
+import { HOLDING_STATUSES_SQL } from '../utils/appointmentRules.js';
+import { buildAvailableOfferingsFilter } from '../utils/offeringFilters.js';
+import { env } from '../config/env.js';
 import {
   requireAvailability, requireNoMentorConflict, requireNoMenteeConflict,
   validateSessionTimes,
@@ -28,7 +31,7 @@ const offeringSelect = `
       a.assigned_at, a.assigned_by
   FROM tutoring_offerings o
   JOIN users u ON u.id = o.mentor_id
-  LEFT JOIN appointments a ON a.offering_id = o.id
+  LEFT JOIN appointments a ON a.offering_id = o.id AND a.status IN (${HOLDING_STATUSES_SQL})
   LEFT JOIN users mentee ON mentee.id = a.mentee_id`;
 
 export const listOfferings = asyncHandler(async (req, res) => {
@@ -86,8 +89,8 @@ export const updateOffering = asyncHandler(async (req, res) => {
     const { rows } = await client.query('SELECT * FROM tutoring_offerings WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!canEditOffering(req.user, rows[0])) throw new HttpError(404, 'Tutoría no encontrada.');
     if (rows[0].status !== 'abierta') throw new HttpError(409, 'Esta tutoría fue cancelada.');
-    const assigned = await client.query('SELECT id FROM appointments WHERE offering_id = $1', [req.params.id]);
-    if (assigned.rowCount) throw new HttpError(409, 'Una tutoría asignada no se puede editar. Contacta al administrador.');
+    const assigned = await client.query(`SELECT id FROM appointments WHERE offering_id = $1 AND status IN (${HOLDING_STATUSES_SQL})`, [req.params.id]);
+    if (assigned.rowCount) throw new HttpError(409, 'Una tutoría con tutorado (solicitada o confirmada) no se puede editar. Resuélvela desde Mis tutorías.');
     await requireAvailability(client, req.user.id, startAt, endAt);
     await requireNoMentorConflict(client, req.user.id, startAt, endAt, req.params.id);
     const result = await client.query(
@@ -112,8 +115,8 @@ export const cancelOffering = asyncHandler(async (req, res) => {
     const { rows } = await client.query('SELECT id, mentor_id, status FROM tutoring_offerings WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!canEditOffering(req.user, rows[0])) throw new HttpError(404, 'Tutoría no encontrada.');
     if (rows[0].status !== 'abierta') throw new HttpError(409, 'Esta tutoría ya está cancelada.');
-    const assigned = await client.query('SELECT id FROM appointments WHERE offering_id = $1', [req.params.id]);
-    if (assigned.rowCount) throw new HttpError(409, 'Una tutoría asignada debe cancelarla el administrador.');
+    const assigned = await client.query(`SELECT id FROM appointments WHERE offering_id = $1 AND status IN (${HOLDING_STATUSES_SQL})`, [req.params.id]);
+    if (assigned.rowCount) throw new HttpError(409, 'Una tutoría con tutorado (solicitada o confirmada) no se puede retirar. Rechaza o cancela primero la cita.');
     await client.query("UPDATE tutoring_offerings SET status = 'cancelada', updated_at = NOW() WHERE id = $1", [req.params.id]);
     await client.query('COMMIT');
   } catch (error) { await client.query('ROLLBACK'); throw error; }
@@ -121,62 +124,103 @@ export const cancelOffering = asyncHandler(async (req, res) => {
   res.json({ message: 'Tutoría retirada del catálogo de asignación.' });
 });
 
+// Crea la cita de una tutoría publicada dentro de la transacción del llamador. Lo comparten
+// la asignación del administrador (nace confirmada) y la reserva del mentorado (nace solicitada).
+// Orden de bloqueo: oferta (lectura) -> usuarios ordenados -> oferta FOR UPDATE, igual que el
+// resto de operaciones, para evitar carreras e interbloqueos entre peticiones concurrentes.
+async function bookOffering(client, { offeringId, menteeId, status, actorId, auditAction }) {
+  const { rows: offerRows } = await client.query('SELECT * FROM tutoring_offerings WHERE id = $1', [offeringId]);
+  if (!offerRows[0]) throw new HttpError(404, 'Tutoría no encontrada.');
+  for (const userId of [offerRows[0].mentor_id, menteeId].sort()) {
+    await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+  }
+  const { rows } = await client.query('SELECT * FROM tutoring_offerings WHERE id = $1 FOR UPDATE', [offeringId]);
+  const current = rows[0];
+  if (current.status !== 'abierta') throw new HttpError(409, 'Esta tutoría ya no está disponible.');
+  const existing = await client.query(`SELECT id FROM appointments WHERE offering_id = $1 AND status IN (${HOLDING_STATUSES_SQL})`, [offeringId]);
+  if (existing.rowCount) throw new HttpError(409, 'Esta tutoría ya fue tomada. Actualiza la lista.');
+  const users = await client.query('SELECT id, role, is_active FROM users WHERE id IN ($1,$2)', [current.mentor_id, menteeId]);
+  const mentor = users.rows.find((u) => u.id === current.mentor_id);
+  const mentee = users.rows.find((u) => u.id === menteeId);
+  if (!mentor?.is_active || mentor.role !== 'mentor') throw new HttpError(409, 'El mentor ya no está disponible.');
+  if (!mentee?.is_active || mentee.role !== 'mentorado') throw new HttpError(400, 'Selecciona un tutorado activo.');
+  await requireAvailability(client, current.mentor_id, current.start_at, current.end_at);
+  // Se excluye la oferta propia, pero se revisan todos los demás horarios ocupados.
+  await requireNoMentorConflict(client, current.mentor_id, current.start_at, current.end_at, current.id);
+  await requireNoMenteeConflict(client, menteeId, current.start_at, current.end_at);
+  const byAdmin = auditAction === 'asignada';
+  const result = await client.query(
+    `INSERT INTO appointments
+      (mentor_id, mentee_id, start_at, end_at, topic, modality, location_or_link,
+       status, offering_id, assigned_by, assigned_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [current.mentor_id, menteeId, current.start_at, current.end_at, current.topic,
+      current.modality, current.location_or_link, status, current.id,
+      byAdmin ? actorId : null, byAdmin ? new Date() : null],
+  );
+  const appointment = result.rows[0];
+  await client.query(
+    `INSERT INTO tutoring_assignment_audit (appointment_id, offering_id, actor_id, mentee_id, action)
+     VALUES ($1,$2,$3,$4,$5)`,
+    [appointment.id, current.id, actorId, menteeId, auditAction],
+  );
+  return appointment;
+}
+
+async function runBooking(params) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const appointment = await bookOffering(client, params);
+    await client.query('COMMIT');
+    return appointment;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    if (error.code === '23505') throw new HttpError(409, 'Esta tutoría ya fue tomada. Actualiza la lista.');
+    throw error;
+  } finally { client.release(); }
+}
+
 export const assignOffering = asyncHandler(async (req, res) => {
   if (!canAssignMentee(req.user)) throw new HttpError(403, 'Solo administración puede asignar tutorados.');
   assertId(req.params.id);
   const menteeId = req.body.mentee_id;
-  const client = await pool.connect();
-  let appointment;
-  try {
-    await client.query('BEGIN');
-    // Primero se consulta la oferta, luego se bloquean ambos usuarios (orden estable)
-    // para evitar duplicación de reservas entre administradores concurrentes.
-    const { rows: offerRows } = await client.query('SELECT * FROM tutoring_offerings WHERE id = $1', [req.params.id]);
-    const offering = offerRows[0];
-    if (!offering) throw new HttpError(404, 'Tutoría no encontrada.');
-    for (const userId of [offering.mentor_id, menteeId].sort()) {
-      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
-    }
-    const { rows } = await client.query('SELECT * FROM tutoring_offerings WHERE id = $1 FOR UPDATE', [req.params.id]);
-    const current = rows[0];
-    if (current.status !== 'abierta') throw new HttpError(409, 'Esta tutoría ya no admite asignaciones.');
-    const existing = await client.query('SELECT id FROM appointments WHERE offering_id = $1', [req.params.id]);
-    if (existing.rowCount) throw new HttpError(409, 'Esta tutoría ya tiene un tutorado asignado.');
-    const users = await client.query(
-      `SELECT id, role, is_active FROM users WHERE id IN ($1,$2)`,
-      [current.mentor_id, menteeId],
-    );
-    const mentor = users.rows.find((u) => u.id === current.mentor_id);
-    const mentee = users.rows.find((u) => u.id === menteeId);
-    if (!mentor?.is_active || mentor.role !== 'mentor') throw new HttpError(409, 'El mentor ya no está disponible.');
-    if (!mentee?.is_active || mentee.role !== 'mentorado') throw new HttpError(400, 'Selecciona un tutorado activo.');
-    await requireAvailability(client, current.mentor_id, current.start_at, current.end_at);
-    // Se excluye la oferta propia, pero se revisan todos los demás horarios ocupados.
-    await requireNoMentorConflict(client, current.mentor_id, current.start_at, current.end_at, current.id);
-    await requireNoMenteeConflict(client, menteeId, current.start_at, current.end_at);
-    const result = await client.query(
-      `INSERT INTO appointments
-        (mentor_id, mentee_id, start_at, end_at, topic, modality, location_or_link,
-         status, offering_id, assigned_by, assigned_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'confirmada',$8,$9,NOW()) RETURNING *`,
-      [current.mentor_id, menteeId, current.start_at, current.end_at, current.topic,
-        current.modality, current.location_or_link, current.id, req.user.id],
-    );
-    appointment = result.rows[0];
-    await client.query(
-      `INSERT INTO tutoring_assignment_audit (appointment_id, offering_id, actor_id, mentee_id, action)
-       VALUES ($1,$2,$3,$4,'asignada')`,
-      [appointment.id, current.id, req.user.id, menteeId],
-    );
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    if (error.code === '23505') throw new HttpError(409, 'Esta tutoría ya fue asignada. Actualiza la lista.');
-    throw error;
-  } finally { client.release(); }
+  const appointment = await runBooking({ offeringId: req.params.id, menteeId, status: 'confirmada', actorId: req.user.id, auditAction: 'asignada' });
   await Promise.all([
     notifyUser(appointment.mentor_id, 'tutoria_asignada', `Se asignó un tutorado a tu tutoría: "${appointment.topic}".`, 'appointment', appointment.id, 'Tutoría asignada'),
     notifyUser(menteeId, 'tutoria_asignada', `Se te asignó la tutoría "${appointment.topic}".`, 'appointment', appointment.id, 'Tienes una nueva tutoría'),
   ]);
+  res.status(201).json({ appointment });
+});
+
+// Tutorías que un mentorado puede reservar (calendario con filtros). Paginado; para llenar un
+// calendario se piden rangos de fechas con ?desde=&hasta=&limit=100.
+export const listAvailableOfferings = asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
+  const { where, params } = buildAvailableOfferingsFilter(req.query, env.timezone);
+  const from = 'FROM tutoring_offerings o JOIN users mentor ON mentor.id = o.mentor_id';
+  const [list, total] = await Promise.all([
+    pool.query(
+      `SELECT o.id, o.mentor_id, mentor.full_name AS mentor_name, o.topic, o.modality, o.location_or_link, o.start_at, o.end_at,
+         COALESCE((SELECT mp.areas FROM mentor_profiles mp WHERE mp.user_id = o.mentor_id), '{}') AS mentor_areas
+       ${from} WHERE ${where} ORDER BY o.start_at, o.id LIMIT ${limit} OFFSET ${offset}`,
+      params,
+    ),
+    pool.query(`SELECT COUNT(*)::int AS total ${from} WHERE ${where}`, params),
+  ]);
+  res.json({ offerings: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
+});
+
+// El mentorado reserva: la cita nace "solicitada" y el horario queda retenido hasta que el
+// mentor la confirme o la rechace.
+export const reserveOffering = asyncHandler(async (req, res) => {
+  if (!canReserveOffering(req.user)) throw new HttpError(403, 'Solo un mentorado puede reservar tutorías.');
+  assertId(req.params.id);
+  const appointment = await runBooking({ offeringId: req.params.id, menteeId: req.user.id, status: 'solicitada', actorId: req.user.id, auditAction: 'reservada' });
+  await notifyUser(
+    appointment.mentor_id, 'tutoria_solicitada',
+    `${req.user.full_name} solicitó tu tutoría "${appointment.topic}". Confírmala o recházala.`,
+    'appointment', appointment.id, 'Nueva solicitud de tutoría',
+  );
   res.status(201).json({ appointment });
 });

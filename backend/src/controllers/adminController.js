@@ -1,5 +1,7 @@
 import { pool } from '../db/pool.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { buildAppointmentFilters } from '../utils/appointmentFilters.js';
+import { env } from '../config/env.js';
 
 export const getStatistics = asyncHandler(async (req, res) => {
   const [users, appointments, documents, mentors, openOfferings, byMentor] = await Promise.all([
@@ -22,7 +24,8 @@ export const getStatistics = asyncHandler(async (req, res) => {
     // Tutorías publicadas, futuras y todavía sin tutorado asignado.
     pool.query(`SELECT COUNT(*)::int AS total FROM tutoring_offerings o
       WHERE o.status = 'abierta' AND o.start_at > NOW()
-        AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.offering_id = o.id)`),
+        AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.offering_id = o.id
+          AND a.status IN ('solicitada', 'confirmada', 'realizada'))`),
     pool.query(`SELECT u.id AS mentor_id, u.full_name AS mentor_name,
       COUNT(a.id)::int AS total,
       COUNT(a.id) FILTER (WHERE a.status = 'confirmada')::int AS confirmed,
@@ -59,12 +62,17 @@ function csvCell(value) {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
+// Respeta los mismos filtros que el historial: ?estado ?desde ?hasta ?persona ?proximas.
 export const exportAppointmentsCsv = asyncHandler(async (req, res) => {
+  const params = [];
+  const conditions = buildAppointmentFilters(req.query, { role: 'admin', timezone: env.timezone, params });
   const { rows } = await pool.query(
     `SELECT a.id, a.topic, mentor.full_name AS mentor, mentee.full_name AS mentorado,
        a.start_at, a.end_at, a.modality, a.status, a.created_at
      FROM appointments a JOIN users mentor ON mentor.id = a.mentor_id
-     JOIN users mentee ON mentee.id = a.mentee_id ORDER BY a.start_at DESC`,
+     JOIN users mentee ON mentee.id = a.mentee_id
+     ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY a.start_at DESC, a.id`,
+    params,
   );
   const columns = ['id', 'tema', 'mentor', 'mentorado', 'inicio', 'fin', 'modalidad', 'estado', 'creada'];
   const lines = [columns.map(csvCell).join(',')];

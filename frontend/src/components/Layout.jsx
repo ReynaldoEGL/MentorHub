@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { Bell, CalendarDays, GraduationCap, LayoutDashboard, LogOut, Settings } from 'lucide-react';
+import { Bell, CalendarDays, GraduationCap, LayoutDashboard, LogOut, Users, Settings } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/client';
 
@@ -17,9 +17,12 @@ export default function Layout() {
   }, []);
   const links = [
     { to: '/app', label: 'Resumen', icon: LayoutDashboard, end: true },
+    ...(user?.role === 'mentorado' ? [{ to: '/app/reservar', label: 'Reservar tutoría', icon: CalendarDays }] : []),
+    ...(user?.role !== 'mentor' ? [{ to: '/app/mentores', label: 'Directorio de mentores', icon: Users }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/tutorias', label: 'Mis tutorías ofertadas', icon: GraduationCap }] : []),
+    ...(['mentor', 'mentorado'].includes(user?.role) ? [{ to: '/app/calendario', label: 'Mi calendario', icon: CalendarDays }] : []),
     ...(user?.role === 'mentor' ? [{ to: '/app/disponibilidad', label: 'Mi disponibilidad', icon: CalendarDays }] : []),
-    { to: '/app/citas', label: user?.role === 'admin' ? 'Todas las tutorías' : 'Mis tutorías asignadas', icon: GraduationCap },
+    { to: '/app/citas', label: user?.role === 'admin' ? 'Todas las tutorías' : 'Mis tutorías', icon: GraduationCap },
     { to: '/app/documentos', label: 'Documentos', icon: Bell },
     ...(user?.role === 'admin' ? [{ to: '/app/admin', label: 'Administración', icon: Settings }] : []),
   ];

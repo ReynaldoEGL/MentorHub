@@ -6,7 +6,7 @@ import {
 } from '../validation/schemas.js';
 import { register, login, me, forgotPassword, resetPassword } from '../controllers/authController.js';
 import { updateOwnProfile, listUsers, changeUserRole, setUserActive } from '../controllers/usersController.js';
-import { listMentors, getMentor, updateMentorProfile, getOwnMentorProfile } from '../controllers/mentorsController.js';
+import { listMentors, listMentorAreas, getMentor, updateMentorProfile, getOwnMentorProfile } from '../controllers/mentorsController.js';
 import availabilityRoutes from './availabilityRoutes.js';
 import appointmentRoutes from './appointmentRoutes.js';
 import fileRoutes from './fileRoutes.js';
@@ -22,9 +22,10 @@ router.post('/auth/forgot-password', validateBody(forgotPasswordSchema), forgotP
 router.post('/auth/reset-password', validateBody(resetPasswordSchema), resetPassword);
 router.get('/auth/me', authenticate, me);
 router.patch('/users/me', authenticate, updateOwnProfile);
-router.get('/mentores', authenticate, requireRole('admin'), listMentors);
+router.get('/mentores', authenticate, requireRole('admin', 'mentorado'), listMentors);
+router.get('/mentores/areas', authenticate, requireRole('admin', 'mentorado'), listMentorAreas);
 router.get('/mentores/me/perfil', authenticate, requireRole('mentor'), getOwnMentorProfile);
-router.get('/mentores/:id', authenticate, requireRole('admin'), getMentor);
+router.get('/mentores/:id', authenticate, requireRole('admin', 'mentorado'), getMentor);
 router.put('/mentores/me/perfil', authenticate, requireRole('mentor'), updateMentorProfile);
 router.use('/disponibilidad', authenticate, availabilityRoutes);
 router.use('/tutorias', authenticate, tutoringRoutes);
