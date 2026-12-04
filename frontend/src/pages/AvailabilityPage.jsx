@@ -54,7 +54,7 @@ export default function AvailabilityPage() {
   };
 
   return <>
-    <div className="page-heading"><div><span className="eyebrow">AGENDA DEL MENTOR</span><h1>Mi disponibilidad</h1><p>Publica horarios recurrentes o fechas específicas para que los mentorados puedan solicitar sesiones.</p></div></div>
+    <div className="page-heading"><div><span className="eyebrow">AGENDA DEL MENTOR</span><h1>Mi disponibilidad</h1><p>Publica horarios recurrentes o fechas específicas para que administración pueda asignar sesiones.</p></div></div>
     <div className="two-column-layout">
       <section className="panel form-panel"><div className="panel-title"><h2><CalendarPlus size={18}/> {editingId ? 'Editar horario' : 'Agregar horario'}</h2></div>
         <form className="form-grid" onSubmit={submit}>

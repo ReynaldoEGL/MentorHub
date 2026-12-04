@@ -11,7 +11,7 @@ export const APPOINTMENT_STATUSES = ['solicitada', 'confirmada', 'rechazada', 'c
 //   ?hasta=AAAA-MM-DD         fecha de la sesión (zona institucional), inclusive
 //   ?persona=texto            nombre de la otra persona: el mentor ve a sus mentorados, el
 //                             mentorado ve a sus mentores y el administrador busca en ambos
-export function buildAppointmentFilters(query = {}, { role, timezone = 'America/Mexico_City', params = [] } = {}) {
+export function buildAppointmentFilters(query = {}, { role, userId, timezone = 'America/Mexico_City', params = [] } = {}) {
   const conditions = [];
   const add = (value) => { params.push(value); return `$${params.length}`; };
 
@@ -37,7 +37,10 @@ export function buildAppointmentFilters(query = {}, { role, timezone = 'America/
   const person = String(query.persona ?? '').trim();
   if (person) {
     const n = add(`%${person.replace(/[\\%_]/g, '\\$&')}%`);
-    if (role === 'mentor') conditions.push(`mentee.full_name ILIKE ${n}`);
+    if (role !== 'admin' && userId) {
+      const id = add(userId);
+      conditions.push(`((a.mentor_id = ${id} AND mentee.full_name ILIKE ${n}) OR (a.mentee_id = ${id} AND mentor.full_name ILIKE ${n}))`);
+    } else if (role === 'mentor') conditions.push(`mentee.full_name ILIKE ${n}`);
     else if (role === 'mentorado') conditions.push(`mentor.full_name ILIKE ${n}`);
     else conditions.push(`(mentor.full_name ILIKE ${n} OR mentee.full_name ILIKE ${n})`);
   }

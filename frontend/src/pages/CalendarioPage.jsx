@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import listPlugin from '@fullcalendar/list';
+import luxonPlugin from '@fullcalendar/luxon3';
+import { APP_TIMEZONE, localDate } from '../utils/dates';
 import esLocale from '@fullcalendar/core/locales/es';
 import { useNavigate } from 'react-router-dom';
-import api, { getApiError } from '../api/client';
+import api, { getApiError, fetchAllPages } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
-const pad = (n) => String(n).padStart(2, '0');
-const localDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const colors = { solicitada: '#c98a1b', confirmada: '#2f7d5b', realizada: '#64748b', cancelada: '#b9bfc9', rechazada: '#b9bfc9' };
 const labels = { solicitada: 'Solicitada', confirmada: 'Confirmada', realizada: 'Realizada', cancelada: 'Cancelada', rechazada: 'Rechazada' };
 
@@ -25,16 +25,20 @@ export default function CalendarioPage() {
   const [showClosed, setShowClosed] = useState(false);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
+  useEffect(() => {
     if (!range) return;
-    const requests = [api.get('/citas', { params: { desde: range.from, hasta: range.to, limit: 100 } })];
-    if (isMentor) requests.push(api.get('/tutorias', { params: { limit: 100 } }));
-    const [citas, tutorias] = await Promise.all(requests);
-    setAppointments(citas.data.appointments);
-    setOfferings(tutorias ? tutorias.data.offerings : []);
+    const controller = new AbortController();
+    const params = { desde: range.from, hasta: range.to };
     setError('');
+    Promise.all([
+      fetchAllPages('/citas', 'appointments', params, controller.signal),
+      isMentor ? fetchAllPages('/tutorias', 'offerings', params, controller.signal) : Promise.resolve([]),
+    ]).then(([citas, ofertas]) => {
+      if (controller.signal.aborted) return;
+      setAppointments(citas); setOfferings(ofertas);
+    }).catch(err => { if (!controller.signal.aborted) setError(getApiError(err)); });
+    return () => controller.abort();
   }, [range, isMentor]);
-  useEffect(() => { load().catch((err) => setError(getApiError(err))); }, [load]);
 
   const events = useMemo(() => {
     const fromAppointments = appointments
@@ -63,7 +67,8 @@ export default function CalendarioPage() {
     </div>
     <section className="panel calendar-panel">
       <FullCalendar
-        plugins={[dayGridPlugin, timeGridPlugin, listPlugin]}
+        plugins={[dayGridPlugin, timeGridPlugin, listPlugin, luxonPlugin]}
+          timeZone={APP_TIMEZONE}
         locale={esLocale}
         initialView="dayGridMonth"
         headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,listMonth' }}

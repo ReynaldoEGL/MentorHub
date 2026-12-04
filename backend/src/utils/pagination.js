@@ -3,9 +3,9 @@
 export function parsePagination(query = {}, { defaultLimit = 20, maxLimit = 100 } = {}) {
   const toInt = (value) => {
     const number = Number.parseInt(String(value ?? ''), 10);
-    return Number.isFinite(number) ? number : null;
+    return Number.isSafeInteger(number) ? number : null;
   };
-  const page = Math.max(1, toInt(query.page) ?? 1);
+  const page = Math.min(1000000, Math.max(1, toInt(query.page) ?? 1));
   const limit = Math.min(maxLimit, Math.max(1, toInt(query.limit) ?? defaultLimit));
   return { page, limit, offset: (page - 1) * limit };
 }

@@ -15,7 +15,7 @@ const publicUser = (user) => ({
 });
 
 function issueToken(user) {
-  return jwt.sign({ role: user.role }, env.jwtSecret, {
+  return jwt.sign({ role: user.role, sv: user.session_version ?? 0 }, env.jwtSecret, {
     subject: user.id,
     expiresIn: env.jwtExpiresIn,
   });
@@ -29,7 +29,7 @@ export const register = asyncHandler(async (req, res) => {
     const { rows } = await pool.query(
       `INSERT INTO users (full_name, email, password_hash, role)
        VALUES ($1, $2, $3, 'mentorado')
-       RETURNING id, full_name, email, role`,
+       RETURNING id, full_name, email, role, session_version`,
       [fullName, email, passwordHash],
     );
     const user = rows[0];
@@ -43,7 +43,7 @@ export const register = asyncHandler(async (req, res) => {
 export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
   const { rows } = await pool.query(
-    'SELECT id, full_name, email, password_hash, role, is_active FROM users WHERE email = $1',
+    'SELECT id, full_name, email, password_hash, role, is_active, session_version FROM users WHERE email = $1',
     [email],
   );
   const user = rows[0];
@@ -87,16 +87,15 @@ export const resetPassword = asyncHandler(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query(
-      `SELECT id, user_id FROM password_resets
-       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()
-       FOR UPDATE`,
-      [tokenHash],
-    );
-    if (!rows[0]) throw new HttpError(400, 'El enlace de recuperación expiró o ya fue utilizado.');
+    const initial = await client.query('SELECT user_id FROM password_resets WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()', [tokenHash]);
+    if (!initial.rows[0]) throw new HttpError(400, 'El enlace de recuperación expiró o ya fue utilizado.');
+    const userId = initial.rows[0].user_id;
+    const user = await client.query('SELECT is_active FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    const valid = await client.query('SELECT id FROM password_resets WHERE token_hash = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > NOW() FOR UPDATE', [tokenHash, userId]);
+    if (!user.rows[0]?.is_active || !valid.rows[0]) throw new HttpError(400, 'El enlace de recuperación expiró o ya fue utilizado.');
     const passwordHash = await bcrypt.hash(password, 12);
-    await client.query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [passwordHash, rows[0].user_id]);
-    await client.query('UPDATE password_resets SET used_at = NOW() WHERE id = $1', [rows[0].id]);
+    await client.query('UPDATE users SET password_hash = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2', [passwordHash, userId]);
+    await client.query('UPDATE password_resets SET used_at = NOW() WHERE user_id = $1 AND used_at IS NULL', [userId]);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

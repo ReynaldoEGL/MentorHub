@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { validateBody } from '../middleware/validate.js';
+import { validateBody, validateUuidParam } from '../middleware/validate.js';
 import {
-  registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema, roleSchema, activeSchema,
+  registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema, roleSchema, activeSchema, profileSchema, mentorProfileSchema,
 } from '../validation/schemas.js';
 import { register, login, me, forgotPassword, resetPassword } from '../controllers/authController.js';
 import { updateOwnProfile, listUsers, changeUserRole, setUserActive } from '../controllers/usersController.js';
@@ -15,18 +15,19 @@ import adminRoutes from './adminRoutes.js';
 import tutoringRoutes from './tutoringRoutes.js';
 
 const router = Router();
+router.param('id', validateUuidParam);
 
 router.post('/auth/register', validateBody(registerSchema), register);
 router.post('/auth/login', validateBody(loginSchema), login);
 router.post('/auth/forgot-password', validateBody(forgotPasswordSchema), forgotPassword);
 router.post('/auth/reset-password', validateBody(resetPasswordSchema), resetPassword);
 router.get('/auth/me', authenticate, me);
-router.patch('/users/me', authenticate, updateOwnProfile);
+router.patch('/users/me', authenticate, validateBody(profileSchema), updateOwnProfile);
 router.get('/mentores', authenticate, requireRole('admin', 'mentorado'), listMentors);
 router.get('/mentores/areas', authenticate, requireRole('admin', 'mentorado'), listMentorAreas);
 router.get('/mentores/me/perfil', authenticate, requireRole('mentor'), getOwnMentorProfile);
 router.get('/mentores/:id', authenticate, requireRole('admin', 'mentorado'), getMentor);
-router.put('/mentores/me/perfil', authenticate, requireRole('mentor'), updateMentorProfile);
+router.put('/mentores/me/perfil', authenticate, requireRole('mentor'), validateBody(mentorProfileSchema), updateMentorProfile);
 router.use('/disponibilidad', authenticate, availabilityRoutes);
 router.use('/tutorias', authenticate, tutoringRoutes);
 router.use('/citas', authenticate, appointmentRoutes);

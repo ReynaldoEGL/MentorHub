@@ -1,3 +1,4 @@
+import { APP_TIMEZONE } from '../utils/dates';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleX, Download, ExternalLink, FilterX } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -6,7 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import Pagination from '../components/Pagination';
 
 const statuses = { solicitada: 'Solicitada', confirmada: 'Confirmada', rechazada: 'Rechazada', cancelada: 'Cancelada', realizada: 'Realizada' };
-const formatDate = (value) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+const formatDate = (value) => new Intl.DateTimeFormat('es-MX', { timeZone: APP_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 
 export default function AppointmentsPage() {
   const { user } = useAuth();
@@ -68,7 +69,7 @@ export default function AppointmentsPage() {
 
   return <>
     <div className="page-heading"><div><span className="eyebrow">SEGUIMIENTO</span><h1>{user?.role === 'admin' ? 'Todas las tutorías' : 'Mis tutorías'}</h1>
-      <p>{user?.role === 'mentorado' ? 'Tus solicitudes y tutorías confirmadas. Puedes cancelar con al menos 24 h de anticipación.' : user?.role === 'mentor' ? 'Confirma o rechaza las solicitudes de tus tutorados y da seguimiento a las sesiones.' : 'Consulta las tutorías individuales y da seguimiento a las sesiones.'}</p></div>
+      <p>{user?.role === 'mentorado' ? 'Tus tutorías asignadas y su historial. Contacta a administración para cambios de horario.' : user?.role === 'mentor' ? 'Consulta las tutorías que administración asignó y da seguimiento a las sesiones.' : 'Consulta las tutorías individuales y da seguimiento a las sesiones.'}</p></div>
       <div className="count-card"><strong>{summary?.total ?? 0}</strong><span>sesiones registradas</span></div></div>
     {error && <div className="form-error detail-alert">{error}</div>}
     {message && <div className="form-success detail-alert">{message}</div>}
@@ -85,12 +86,11 @@ export default function AppointmentsPage() {
       </div>
       <div className="table-scroll"><table><thead><tr><th>Tutoría</th><th>Mentor</th><th>Tutorado</th><th>Fecha</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
         {appointments.map((item) => <tr key={item.id}><td><strong>{item.topic}</strong><span className="table-sub">{item.modality === 'en_linea' ? 'En línea' : 'Presencial'}</span></td>
-          <td>{item.mentor_name}</td><td>{item.mentee_name}</td><td>{formatDate(item.start_at)}<span className="table-sub">hasta {new Date(item.end_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}</span></td>
+          <td>{item.mentor_name}</td><td>{item.mentee_name}</td><td>{formatDate(item.start_at)}<span className="table-sub">hasta {new Date(item.end_at).toLocaleTimeString('es-MX', { timeZone: APP_TIMEZONE, hour: '2-digit', minute: '2-digit' })}</span></td>
           <td><span className={`status status-${item.status}`}>{statuses[item.status]}</span></td><td><div className="action-row"><Link className="text-action" to={`/app/citas/${item.id}`} title="Ver detalles"><ExternalLink size={15}/> Abrir</Link>
-            {user?.role === 'mentor' && item.status === 'confirmada' && new Date(item.end_at) <= new Date() && <button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'realizada')}>Marcar realizada</button>}
-            {user?.role === 'mentor' && item.status === 'solicitada' && new Date(item.start_at) > new Date() && <><button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'confirmada')}>Confirmar</button><button disabled={busy} className="button button-small button-outline" onClick={() => updateStatus(item, 'rechazada')}>Rechazar</button></>}
-            {user?.role === 'admin' && item.status === 'solicitada' && !item.offering_id && <><button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'confirmada')}>Aceptar antigua</button><button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'rechazada')}>Rechazar</button></>}
-            {['solicitada', 'confirmada'].includes(item.status) && new Date(item.start_at) > new Date() && <button disabled={busy} className="icon-button danger" onClick={() => updateStatus(item, 'cancelada')} title="Cancelar tutoría"><CircleX size={15}/></button>}
+            {user?.role === 'mentor' && user.id === item.mentor_id && item.status === 'confirmada' && new Date(item.end_at) <= new Date() && <button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'realizada')}>Marcar realizada</button>}
+            {user?.role === 'admin' && item.status === 'solicitada' && <><button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'confirmada')}>Confirmar</button><button disabled={busy} className="button button-small" onClick={() => updateStatus(item, 'rechazada')}>Rechazar</button></>}
+            {user?.role === 'admin' && ['solicitada', 'confirmada'].includes(item.status) && <button disabled={busy} className="icon-button danger" onClick={() => updateStatus(item, 'cancelada')} title="Cancelar tutoría"><CircleX size={15}/></button>}
           </div></td></tr>)}
         {!appointments.length && <tr><td colSpan="6"><div className="empty-state">{hasFilters ? 'No hay tutorías con esos filtros.' : 'Todavía no hay tutorías.'}</div></td></tr>}
       </tbody></table></div>

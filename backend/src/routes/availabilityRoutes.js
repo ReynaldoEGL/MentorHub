@@ -1,10 +1,14 @@
+import { availabilitySchema } from '../validation/schemas.js';
+import { validateBody, validateUuidParam } from '../middleware/validate.js';
 import { Router } from 'express';
 import { requireRole } from '../middleware/auth.js';
 import { createAvailability, deleteAvailability, listMyAvailability, listMentorAvailability, updateAvailability } from '../controllers/availabilityController.js';
 const router = Router();
+router.param('id', validateUuidParam);
+router.param('mentorId', validateUuidParam);
 router.get('/mia', requireRole('mentor'), listMyAvailability);
-router.post('/', requireRole('mentor'), createAvailability);
-router.put('/:id', requireRole('mentor'), updateAvailability);
+router.post('/', requireRole('mentor'), validateBody(availabilitySchema), createAvailability);
+router.put('/:id', requireRole('mentor'), validateBody(availabilitySchema), updateAvailability);
 router.delete('/:id', requireRole('mentor'), deleteAvailability);
 router.get('/mentor/:mentorId', requireRole('admin'), listMentorAvailability);
 export default router;

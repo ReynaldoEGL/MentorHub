@@ -22,7 +22,7 @@ const storage = multer.diskStorage({
 
 export const upload = multer({
   storage,
-  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 4, parts: 5, fieldSize: 8192 },
   fileFilter(req, file, callback) {
     const extensions = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.docx']);
     if (!allowed.has(file.mimetype) || !extensions.has(extname(file.originalname).toLowerCase())) return callback(new HttpError(400, 'Tipo de archivo no permitido. Usa PDF, JPG, PNG o DOCX.'));

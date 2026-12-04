@@ -13,3 +13,10 @@ export function validateBody(schema) {
     next();
   };
 }
+
+export function validateUuidParam(req, res, next, value) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    return next(new HttpError(400, 'Identificador no válido.', 'VALIDACION'));
+  }
+  next();
+}

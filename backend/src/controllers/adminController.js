@@ -10,6 +10,7 @@ export const getStatistics = asyncHandler(async (req, res) => {
       COUNT(*) FILTER (WHERE status = 'solicitada')::int AS pending,
       COUNT(*) FILTER (WHERE status = 'confirmada')::int AS confirmed,
       COUNT(*) FILTER (WHERE status = 'realizada')::int AS completed,
+      COUNT(*) FILTER (WHERE status = 'rechazada')::int AS rejected,
       COUNT(*) FILTER (WHERE status = 'cancelada')::int AS cancelled
       FROM appointments`),
     // Un documento está "pendiente" solo mientras no se ha entregado; cada estado se cuenta por separado.
@@ -22,8 +23,8 @@ export const getStatistics = asyncHandler(async (req, res) => {
       FROM document_requests`),
     pool.query(`SELECT COUNT(*)::int AS total FROM users WHERE role = 'mentor' AND is_active = TRUE`),
     // Tutorías publicadas, futuras y todavía sin tutorado asignado.
-    pool.query(`SELECT COUNT(*)::int AS total FROM tutoring_offerings o
-      WHERE o.status = 'abierta' AND o.start_at > NOW()
+    pool.query(`SELECT COUNT(*)::int AS total FROM tutoring_offerings o JOIN users u ON u.id = o.mentor_id
+      WHERE u.role = 'mentor' AND u.is_active AND o.status = 'abierta' AND o.start_at > NOW()
         AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.offering_id = o.id
           AND a.status IN ('solicitada', 'confirmada', 'realizada'))`),
     pool.query(`SELECT u.id AS mentor_id, u.full_name AS mentor_name,
@@ -45,6 +46,7 @@ export const getStatistics = asyncHandler(async (req, res) => {
     confirmed_appointments: appointments.rows[0].confirmed,
     completed_appointments: appointments.rows[0].completed,
     cancelled_appointments: appointments.rows[0].cancelled,
+    rejected_appointments: appointments.rows[0].rejected,
     open_offerings: openOfferings.rows[0].total,
     pending_documents: documents.rows[0].pending,
     documents_to_review: documents.rows[0].to_review,
@@ -58,7 +60,7 @@ export const getStatistics = asyncHandler(async (req, res) => {
 
 function csvCell(value) {
   const text = value == null ? '' : String(value);
-  const safe = /^[=+@\-]/.test(text) ? `'${text}` : text;
+  const safe = /^(?:[\s\uFEFF]*[=+@\-]|[\t\r\n])/.test(text) ? `'${text}` : text;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 

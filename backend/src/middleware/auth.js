@@ -10,11 +10,12 @@ export async function authenticate(req, res, next) {
     if (!token) throw new HttpError(401, 'Debes iniciar sesión para continuar.');
     const payload = jwt.verify(token, env.jwtSecret);
     const { rows } = await pool.query(
-      'SELECT id, full_name, email, role, is_active FROM users WHERE id = $1',
+      'SELECT id, full_name, email, role, is_active, session_version FROM users WHERE id = $1',
       [payload.sub],
     );
-    if (!rows[0] || !rows[0].is_active) throw new HttpError(401, 'La sesión no es válida o la cuenta está desactivada.');
-    req.user = rows[0];
+    if (!rows[0] || !rows[0].is_active || (payload.sv ?? 0) !== rows[0].session_version) throw new HttpError(401, 'La sesión no es válida o la cuenta está desactivada.');
+    const { session_version, ...user } = rows[0];
+    req.user = user;
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {

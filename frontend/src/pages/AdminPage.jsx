@@ -1,11 +1,12 @@
+import { APP_TIMEZONE } from '../utils/dates';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Search, ShieldCheck, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import api, { getApiError } from '../api/client';
+import api, { getApiError, fetchAllPages } from '../api/client';
 import Pagination from '../components/Pagination';
 
 const roles = { admin: 'Administrador', mentor: 'Mentor', mentorado: 'Tutorado' };
-const formatted = (value) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+const formatted = (value) => new Intl.DateTimeFormat('es-MX', { timeZone: APP_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 
 export default function AdminPage() {
   const [users, setUsers] = useState([]);
@@ -27,16 +28,17 @@ export default function AdminPage() {
       api.get('/admin/usuarios', { params: { search, page: userPage } }),
       api.get('/admin/estadisticas'),
       api.get('/tutorias', { params: { page: offeringPage } }),
-      api.get('/tutorias/tutorados'),
+      fetchAllPages('/tutorias/tutorados', 'mentees'),
     ]);
     setUsers(userResult.data.users); setUserPagination(userResult.data.pagination);
     setStats(statsResult.data.stats);
     setOfferings(offerResult.data.offerings); setOfferingPagination(offerResult.data.pagination);
-    setMentees(menteeResult.data.mentees);
+    setMentees(menteeResult);
   }, [search, userPage, offeringPage]);
   useEffect(() => { load().catch((err) => setError(getApiError(err))); }, [load]);
 
   const changeRole = async (userId, role) => {
+    if (role === 'admin' && !window.confirm('¿Promover esta cuenta a administrador? El rol será permanente desde la plataforma.')) return;
     setBusyId(userId); setError(''); setMessage('');
     try { await api.patch(`/admin/usuarios/${userId}/rol`, { role }); await load(); setMessage('Rol actualizado.'); }
     catch (err) { setError(getApiError(err)); }
@@ -84,9 +86,9 @@ export default function AdminPage() {
       ['Usuarios activos', stats.active_users], ['Mentores activos', stats.active_mentors],
       ['Total de citas', stats.total_appointments], ['Tutorías libres', stats.open_offerings],
       ['Confirmadas', stats.confirmed_appointments], ['Realizadas', stats.completed_appointments],
-      ['Canceladas', stats.cancelled_appointments], ['Total de usuarios', stats.total_users],
+      ['Canceladas', stats.cancelled_appointments], ['Rechazadas', stats.rejected_appointments], ['Solicitudes pendientes', stats.pending_appointments], ['Total de usuarios', stats.total_users],
       ['Documentos pendientes', stats.pending_documents], ['Documentos por revisar', stats.documents_to_review],
-      ['Documentos vencidos', stats.overdue_documents], ['Documentos aceptados', stats.accepted_documents],
+      ['Documentos vencidos', stats.overdue_documents], ['Documentos rechazados', stats.rejected_documents], ['Documentos aceptados', stats.accepted_documents],
     ].map(([label, value]) => <div className="stat-card" key={label}><div className="stat-icon"><ShieldCheck size={18}/></div><span>{label}</span><strong>{value}</strong></div>)}</div>}
 
     {stats && <section className="panel table-panel" style={{ marginBottom: 20 }}>
@@ -103,11 +105,11 @@ export default function AdminPage() {
       <div className="table-scroll"><table><thead><tr><th>Tutoría</th><th>Mentor</th><th>Fecha</th><th>Estado</th><th>Tutorado</th><th>Acción</th></tr></thead><tbody>
         {offerings.map((item) => {
           const available = item.status === 'abierta' && !item.appointment_id && new Date(item.start_at) > new Date();
-          const status = item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_status === 'solicitada' ? 'Reservada (por confirmar)' : item.appointment_id ? 'Asignada' : available ? 'Sin asignar' : 'Vencida';
+          const status = item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_status === 'solicitada' ? 'Solicitud pendiente de administración' : item.appointment_status === 'realizada' ? 'Realizada' : item.appointment_id ? 'Asignada' : available ? 'Sin asignar' : 'Vencida';
           return <tr key={item.id}>
             <td><strong>{item.topic}</strong><span className="table-sub">{item.modality === 'en_linea' ? 'En línea' : 'Presencial'}</span></td>
             <td>{item.mentor_name}</td><td>{formatted(item.start_at)}</td>
-            <td><span className={`status status-${item.appointment_id ? 'confirmada' : item.status === 'cancelada' ? 'cancelada' : 'solicitada'}`}>{status}</span></td>
+            <td><span className={`status status-${item.appointment_id ? item.appointment_status : item.status === 'cancelada' ? 'cancelada' : 'solicitada'}`}>{status}</span></td>
             <td>{item.mentee_name || (available ? <select className="compact-select" aria-label={`Tutorado para ${item.topic}`} value={selectedMentees[item.id] || ''} onChange={(e) => setSelectedMentees((old) => ({ ...old, [item.id]: e.target.value }))}>
               <option value="">Seleccionar tutorado</option>
               {mentees.map((mentee) => <option key={mentee.id} value={mentee.id}>{mentee.full_name} ({mentee.email})</option>)}
@@ -127,7 +129,7 @@ export default function AdminPage() {
         Por seguridad, los roles de administrador están protegidos: nadie puede retirarlos ni desactivar esas cuentas desde el panel.
       </p>
       <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
-        {users.map((item) => <tr key={item.id}><td><strong>{item.full_name}</strong><span className="table-sub">Alta: {new Date(item.created_at).toLocaleDateString('es-MX')}</span></td>
+        {users.map((item) => <tr key={item.id}><td><strong>{item.full_name}</strong><span className="table-sub">Alta: {new Date(item.created_at).toLocaleDateString('es-MX', { timeZone: APP_TIMEZONE })}</span></td>
           <td>{item.email}</td><td>{item.role === 'admin' ? (
             <span className="status status-realizada" title="El rol de administrador no puede modificarse desde el panel"><ShieldCheck size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/> Administrador protegido</span>
           ) : (

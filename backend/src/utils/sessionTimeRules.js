@@ -22,6 +22,7 @@ export function validateSessionWindow(startAt, endAt, timezone = 'America/Mexico
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) {
     throw new HttpError(400, 'Indica un inicio y fin válidos.');
   }
+  if (startMs % 60000 !== 0 || endMs % 60000 !== 0) throw new HttpError(400, 'Utiliza horas y minutos completos.');
   if (startMs <= now.getTime()) throw new HttpError(400, 'La tutoría debe programarse en una fecha futura.');
   const start = localParts(startAt, timezone);
   const end = localParts(endAt, timezone);

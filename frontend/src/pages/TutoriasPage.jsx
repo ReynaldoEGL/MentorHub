@@ -1,3 +1,5 @@
+import { APP_TIMEZONE } from '../utils/dates';
+import { inputLocal, inputToIso } from '../utils/dates';
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarPlus2, Pencil, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -5,13 +7,7 @@ import api, { getApiError } from '../api/client';
 import Pagination from '../components/Pagination';
 
 const emptyForm = { topic: '', modality: 'presencial', location_or_link: '', start_at: '', end_at: '' };
-const dateLabel = (value) => new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
-const inputLocal = (value) => {
-  if (!value) return '';
-  const date = new Date(value);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-};
+const dateLabel = (value) => new Intl.DateTimeFormat('es-MX', { timeZone: APP_TIMEZONE, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 
 export default function TutoriasPage() {
   const [offerings, setOfferings] = useState([]);
@@ -35,8 +31,8 @@ export default function TutoriasPage() {
     try {
       const payload = {
         ...form,
-        start_at: new Date(form.start_at).toISOString(),
-        end_at: new Date(form.end_at).toISOString(),
+        start_at: inputToIso(form.start_at),
+        end_at: inputToIso(form.end_at),
       };
       if (editingId) await api.put(`/tutorias/${editingId}`, payload);
       else await api.post('/tutorias', payload);
@@ -76,8 +72,8 @@ export default function TutoriasPage() {
       <p className="hint" style={{ marginBottom: 14 }}>Primero publica un bloque en Mi disponibilidad. La tutoría debe quedar dentro de ese horario y no empalmarse con otras.</p>
       <form className="form-grid" onSubmit={save}>
         <label className="field-full">Tema o materia<input required minLength={3} maxLength={180} value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="Ej. Asesoría de estructuras de datos"/></label>
-        <label>Inicio<input required type="datetime-local" value={form.start_at} onChange={(e) => setForm({ ...form, start_at: e.target.value })}/></label>
-        <label>Fin<input required type="datetime-local" value={form.end_at} onChange={(e) => setForm({ ...form, end_at: e.target.value })}/></label>
+        <label>Inicio (hora institucional)<input required type="datetime-local" value={form.start_at} onChange={(e) => setForm({ ...form, start_at: e.target.value })}/></label>
+        <label>Fin (hora institucional)<input required type="datetime-local" value={form.end_at} onChange={(e) => setForm({ ...form, end_at: e.target.value })}/></label>
         <label>Modalidad<select value={form.modality} onChange={(e) => setForm({ ...form, modality: e.target.value })}><option value="presencial">Presencial</option><option value="en_linea">En línea</option></select></label>
         <label>Lugar o enlace<input maxLength={2000} value={form.location_or_link} onChange={(e) => setForm({ ...form, location_or_link: e.target.value })} placeholder="Aula o enlace de reunión"/></label>
         <div className="field-full form-actions">
@@ -94,8 +90,8 @@ export default function TutoriasPage() {
           return <tr key={item.id}>
             <td><strong>{item.topic}</strong></td><td>{dateLabel(item.start_at)}</td>
             <td>{item.modality === 'en_linea' ? 'En línea' : 'Presencial'}</td>
-            <td><span className={`status status-${item.status === 'cancelada' ? 'cancelada' : item.appointment_id ? 'confirmada' : 'solicitada'}`}>{item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_status === 'solicitada' ? 'Solicitud por confirmar' : item.appointment_id ? 'Confirmada' : 'Disponible para reservar'}</span></td>
-            <td>{item.mentee_name || 'Sin reserva'}</td>
+            <td><span className={`status status-${item.status === 'cancelada' ? 'cancelada' : item.appointment_id ? item.appointment_status : 'solicitada'}`}>{item.status === 'cancelada' ? 'Retirada o cancelada' : item.appointment_status === 'solicitada' ? 'Pendiente de administración' : item.appointment_status === 'realizada' ? 'Realizada' : item.appointment_id ? 'Confirmada' : editable ? 'Disponible para asignar' : 'Vencida'}</span></td>
+            <td>{item.mentee_name || 'Sin asignar'}</td>
             <td><div className="action-row">
               {item.appointment_id ? <Link className="text-action" to={`/app/citas/${item.appointment_id}`}>Abrir cita</Link> : editable ? <>
                 <button type="button" disabled={busy} className="icon-button" title="Editar tutoría" onClick={() => edit(item)}><Pencil size={15}/></button>

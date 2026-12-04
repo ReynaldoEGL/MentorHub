@@ -3,9 +3,11 @@ import { HttpError } from '../utils/httpError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { notifyUser } from '../services/notifications.js';
 import { buildPagination, parsePagination } from '../utils/pagination.js';
-import { canEditOffering, canAssignMentee, canReserveOffering } from '../utils/accessRules.js';
+import { canEditOffering, canAssignMentee } from '../utils/accessRules.js';
 import { HOLDING_STATUSES_SQL } from '../utils/appointmentRules.js';
+import { isDate } from '../utils/dateParams.js';
 import { buildAvailableOfferingsFilter } from '../utils/offeringFilters.js';
+import { lockActiveRole } from '../utils/lockUser.js';
 import { env } from '../config/env.js';
 import {
   requireAvailability, requireNoMentorConflict, requireNoMenteeConflict,
@@ -37,8 +39,17 @@ const offeringSelect = `
 export const listOfferings = asyncHandler(async (req, res) => {
   const { page, limit, offset } = parsePagination(req.query);
   const params = [];
-  const where = req.user.role === 'mentor' ? 'WHERE o.mentor_id = $1' : '';
-  if (req.user.role === 'mentor') params.push(req.user.id);
+  const conditions = [];
+  if (req.user.role === 'mentor') { params.push(req.user.id); conditions.push('o.mentor_id = $1'); }
+  for (const [key, operator] of [['desde', '>='], ['hasta', '<=']]) {
+    if (!req.query[key]) continue;
+    const value = String(req.query[key]);
+    if (!isDate(value)) throw new HttpError(400, 'Fecha inválida.');
+    params.push(env.timezone, value);
+    conditions.push(`(o.start_at AT TIME ZONE $${params.length-1})::date ${operator} $${params.length}::date`);
+  }
+  if (req.query.desde && req.query.hasta && req.query.desde > req.query.hasta) throw new HttpError(400, 'Rango inválido.');
+  const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
   const [list, total] = await Promise.all([
     pool.query(`${offeringSelect} ${where} ORDER BY o.start_at DESC, o.id LIMIT ${limit} OFFSET ${offset}`, params),
     pool.query(`SELECT COUNT(*)::int AS total FROM tutoring_offerings o ${where}`, params),
@@ -46,12 +57,15 @@ export const listOfferings = asyncHandler(async (req, res) => {
   res.json({ offerings: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
 });
 
-export const listAssignableMentees = asyncHandler(async (_req, res) => {
-  const { rows } = await pool.query(
-    `SELECT id, full_name, email FROM users
-     WHERE role = 'mentorado' AND is_active = TRUE ORDER BY full_name LIMIT 500`,
-  );
-  res.json({ mentees: rows });
+export const listAssignableMentees = asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
+  const search = '%' + String(req.query.search ?? '').trim() + '%';
+  const where = "WHERE role = 'mentorado' AND is_active = TRUE AND (full_name ILIKE $1 OR email ILIKE $1)";
+  const [list, total] = await Promise.all([
+    pool.query(`SELECT id, full_name, email FROM users ${where} ORDER BY full_name, id LIMIT $2 OFFSET $3`, [search, limit, offset]),
+    pool.query(`SELECT COUNT(*)::int AS total FROM users ${where}`, [search]),
+  ]);
+  res.json({ mentees: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
 });
 
 export const createOffering = asyncHandler(async (req, res) => {
@@ -61,7 +75,7 @@ export const createOffering = asyncHandler(async (req, res) => {
   try {
     await client.query('BEGIN');
     // El bloqueo de mentor serializa publicaciones y asignaciones para el mismo docente.
-    await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [req.user.id]);
+    await lockActiveRole(client, req.user.id, 'mentor');
     await requireAvailability(client, req.user.id, startAt, endAt);
     await requireNoMentorConflict(client, req.user.id, startAt, endAt);
     const result = await client.query(
@@ -85,7 +99,7 @@ export const updateOffering = asyncHandler(async (req, res) => {
   let offering;
   try {
     await client.query('BEGIN');
-    await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [req.user.id]);
+    await lockActiveRole(client, req.user.id, 'mentor');
     const { rows } = await client.query('SELECT * FROM tutoring_offerings WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!canEditOffering(req.user, rows[0])) throw new HttpError(404, 'Tutoría no encontrada.');
     if (rows[0].status !== 'abierta') throw new HttpError(409, 'Esta tutoría fue cancelada.');
@@ -111,7 +125,7 @@ export const cancelOffering = asyncHandler(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [req.user.id]);
+    await lockActiveRole(client, req.user.id, 'mentor');
     const { rows } = await client.query('SELECT id, mentor_id, status FROM tutoring_offerings WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!canEditOffering(req.user, rows[0])) throw new HttpError(404, 'Tutoría no encontrada.');
     if (rows[0].status !== 'abierta') throw new HttpError(409, 'Esta tutoría ya está cancelada.');
@@ -124,8 +138,7 @@ export const cancelOffering = asyncHandler(async (req, res) => {
   res.json({ message: 'Tutoría retirada del catálogo de asignación.' });
 });
 
-// Crea la cita de una tutoría publicada dentro de la transacción del llamador. Lo comparten
-// la asignación del administrador (nace confirmada) y la reserva del mentorado (nace solicitada).
+// Crea la cita individual dentro de la transacción de asignación administrativa.
 // Orden de bloqueo: oferta (lectura) -> usuarios ordenados -> oferta FOR UPDATE, igual que el
 // resto de operaciones, para evitar carreras e interbloqueos entre peticiones concurrentes.
 async function bookOffering(client, { offeringId, menteeId, status, actorId, auditAction }) {
@@ -201,7 +214,7 @@ export const listAvailableOfferings = asyncHandler(async (req, res) => {
   const from = 'FROM tutoring_offerings o JOIN users mentor ON mentor.id = o.mentor_id';
   const [list, total] = await Promise.all([
     pool.query(
-      `SELECT o.id, o.mentor_id, mentor.full_name AS mentor_name, o.topic, o.modality, o.location_or_link, o.start_at, o.end_at,
+      `SELECT o.id, o.mentor_id, mentor.full_name AS mentor_name, o.topic, o.modality, o.start_at, o.end_at,
          COALESCE((SELECT mp.areas FROM mentor_profiles mp WHERE mp.user_id = o.mentor_id), '{}') AS mentor_areas
        ${from} WHERE ${where} ORDER BY o.start_at, o.id LIMIT ${limit} OFFSET ${offset}`,
       params,
@@ -209,18 +222,4 @@ export const listAvailableOfferings = asyncHandler(async (req, res) => {
     pool.query(`SELECT COUNT(*)::int AS total ${from} WHERE ${where}`, params),
   ]);
   res.json({ offerings: list.rows, pagination: buildPagination(total.rows[0].total, page, limit) });
-});
-
-// El mentorado reserva: la cita nace "solicitada" y el horario queda retenido hasta que el
-// mentor la confirme o la rechace.
-export const reserveOffering = asyncHandler(async (req, res) => {
-  if (!canReserveOffering(req.user)) throw new HttpError(403, 'Solo un mentorado puede reservar tutorías.');
-  assertId(req.params.id);
-  const appointment = await runBooking({ offeringId: req.params.id, menteeId: req.user.id, status: 'solicitada', actorId: req.user.id, auditAction: 'reservada' });
-  await notifyUser(
-    appointment.mentor_id, 'tutoria_solicitada',
-    `${req.user.full_name} solicitó tu tutoría "${appointment.topic}". Confírmala o recházala.`,
-    'appointment', appointment.id, 'Nueva solicitud de tutoría',
-  );
-  res.status(201).json({ appointment });
 });

@@ -1,3 +1,4 @@
+import { APP_TIMEZONE } from '../utils/dates';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, FileCheck2, UploadCloud } from 'lucide-react';
 import api, { getApiError } from '../api/client';
@@ -36,7 +37,7 @@ export default function DocumentsPage() {
     const comment = status === 'rechazado' ? (comments[item.id] || window.prompt('¿Qué debe corregirse?') || '') : '';
     if (status === 'rechazado' && comment.trim().length < 3) return setError('Es necesario indicar qué debe corregirse.');
     setBusyId(item.id); setError('');
-    try { await api.patch(`/solicitudes-documentos/${item.id}/revision`, { status, comment }); await load(); }
+    try { await api.patch(`/solicitudes-documentos/${item.id}/revision`, { status, comment, delivery_version: item.delivery_version }); await load(); }
     catch (err) { setError(getApiError(err)); }
     finally { setBusyId(null); }
   };
@@ -49,7 +50,7 @@ export default function DocumentsPage() {
   return <>
     <div className="page-heading"><div><span className="eyebrow">GESTIÓN DOCUMENTAL</span><h1>Documentos</h1><p>Entrega archivos solicitados y revisa los documentos compartidos en tus mentorías.</p></div></div>
     {error && <div className="form-error detail-alert">{error}</div>}{message && <div className="form-success detail-alert">{message}</div>}
-    <div className="document-cards">{requests.map((item) => <article className="panel document-card" key={item.id}><div className="request-head"><div className="file-icon"><FileCheck2 size={18}/></div><span className={`status status-${item.status === 'aceptado' ? 'realizada' : item.status === 'rechazado' || item.status === 'vencido' ? 'rechazada' : item.status === 'entregado' ? 'confirmada' : 'solicitada'}`}>{statusLabel[item.status]}</span></div><h2>{item.title}</h2><p>{item.description || 'Sin descripción adicional.'}</p><div className="document-meta"><span>Mentoría: {item.topic}</span><span>Solicita: {item.requester_name}</span><span>Entrega: {new Date(item.due_at).toLocaleString('es-MX')}</span></div>
+    <div className="document-cards">{requests.map((item) => <article className="panel document-card" key={item.id}><div className="request-head"><div className="file-icon"><FileCheck2 size={18}/></div><span className={`status status-${item.status === 'aceptado' ? 'realizada' : item.status === 'rechazado' || item.status === 'vencido' ? 'rechazada' : item.status === 'entregado' ? 'confirmada' : 'solicitada'}`}>{statusLabel[item.status]}</span></div><h2>{item.title}</h2><p>{item.description || 'Sin descripción adicional.'}</p><div className="document-meta"><span>Mentoría: {item.topic}</span><span>Solicita: {item.requester_name}</span><span>Entrega: {new Date(item.due_at).toLocaleString('es-MX', { timeZone: APP_TIMEZONE })}</span></div>
       {item.delivery_name && <button className="text-action" onClick={() => download(item)}><Download size={14}/> {item.delivery_name}</button>}
       {item.review_comment && <div className="review-note">Comentario de revisión: {item.review_comment}</div>}
       {item.recipient_id === user?.id && ['pendiente','rechazado','vencido'].includes(item.status) && <div className="document-action"><label>Archivo de entrega<input type="file" accept=".pdf,.jpg,.jpeg,.png,.docx" onChange={(e) => setSelectedFiles((old) => ({ ...old, [item.id]: e.target.files?.[0] || null }))}/></label><input className="field" value={comments[item.id] || ''} onChange={(e) => setComments((old) => ({ ...old, [item.id]: e.target.value }))} placeholder="Comentario opcional"/><button className="button button-primary" disabled={busyId === item.id} onClick={() => deliver(item)}><UploadCloud size={15}/> Entregar documento</button><span className="hint">PDF, JPG, PNG o DOCX · Máximo 10 MB</span></div>}

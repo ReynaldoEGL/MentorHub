@@ -35,7 +35,7 @@ async function assertNoActiveResponsibilities(client, userId) {
   const { rows } = await client.query(
     `SELECT
        EXISTS (SELECT 1 FROM appointments WHERE (mentor_id = $1 OR mentee_id = $1)
-         AND status IN ('solicitada', 'confirmada') AND end_at >= NOW()) AS appointments,
+         AND status IN ('solicitada', 'confirmada')) AS appointments,
        EXISTS (SELECT 1 FROM tutoring_offerings WHERE mentor_id = $1
          AND status = 'abierta' AND start_at >= NOW()
          AND NOT EXISTS (SELECT 1 FROM appointments WHERE offering_id = tutoring_offerings.id
@@ -65,7 +65,7 @@ export const changeUserRole = asyncHandler(async (req, res) => {
     } else {
       await assertNoActiveResponsibilities(client, current.id);
       const result = await client.query(
-        `UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2
+        `UPDATE users SET role = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2
          RETURNING id, full_name, email, role, is_active`,
         [role, current.id],
       );
@@ -97,7 +97,7 @@ export const setUserActive = asyncHandler(async (req, res) => {
     } else {
       if (current.is_active) await assertNoActiveResponsibilities(client, current.id);
       const result = await client.query(
-        `UPDATE users SET is_active = $1, updated_at = NOW() WHERE id = $2
+        `UPDATE users SET is_active = $1, session_version = session_version + 1, updated_at = NOW() WHERE id = $2
          RETURNING id, full_name, email, role, is_active`,
         [req.body.is_active, current.id],
       );
